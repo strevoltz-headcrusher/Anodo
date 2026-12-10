@@ -1,0 +1,39 @@
+{
+  "name": "anodo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Ânodo: notas, modelos, agenda e artefatos (AM TECH)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.4.1",
+    "@tiptap/extension-code-block": "^3.35.2",
+    "@tiptap/extension-placeholder": "^3.35.2",
+    "@tiptap/extension-task-item": "^3.35.2",
+    "@tiptap/extension-task-list": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tiptap-markdown": "^0.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

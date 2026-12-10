@@ -1,0 +1,31 @@
+import { invoke } from '@tauri-apps/api/core';
+import { cleanPath, type Entry, type Storage } from './storage';
+
+/** Pasta de notas real no disco (Google Drive, OneDrive ou local), via comandos Rust. */
+export class TauriStorage implements Storage {
+  constructor(readonly root: string) {}
+
+  list(): Promise<Entry[]> {
+    return invoke<Entry[]>('vault_list', { root: this.root });
+  }
+  read(path: string): Promise<string> {
+    return invoke<string>('vault_read', { root: this.root, path: cleanPath(path) });
+  }
+  write(path: string, content: string): Promise<void> {
+    return invoke('vault_write', { root: this.root, path: cleanPath(path), content });
+  }
+  mkdir(path: string): Promise<void> {
+    return invoke('vault_mkdir', { root: this.root, path: cleanPath(path) });
+  }
+  rename(from: string, to: string): Promise<void> {
+    return invoke('vault_rename', { root: this.root, from: cleanPath(from), to: cleanPath(to) });
+  }
+  exists(path: string): Promise<boolean> {
+    return invoke<boolean>('vault_exists', { root: this.root, path: cleanPath(path) });
+  }
+  importFolder(source: string, dest: string): Promise<number> {
+    return invoke<number>('vault_import', { root: this.root, source, dest: cleanPath(dest) });
+  }
+}
+
+export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
