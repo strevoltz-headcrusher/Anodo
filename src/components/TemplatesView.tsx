@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyText } from '../lib/clipboard';
-import { renderTemplate, templateVariables, variableLabel, type Template } from '../lib/templates';
+import { KEYWORD_GUIDE, fieldLabel, initialValues, missingRequired, renderTemplate, templateFields, type Field } from '../lib/keywords';
+import type { Template } from '../lib/templates';
 import { TEMPLATES_DIR, type Vault } from '../lib/useVault';
 import { appendToDiary, createNote, freePath } from '../lib/vault';
 
@@ -22,11 +23,12 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
   const defaultSig = signatures.find((s) => s.isDefault) ?? signatures[0];
   const sig = signatures.find((s) => s.path === sigPath) ?? defaultSig;
 
-  useEffect(() => setValues({}), [current?.path]);
+  const fields = useMemo(() => (current ? templateFields(current.body) : []), [current]);
+  useEffect(() => setValues(initialValues(fields)), [fields]);
 
-  const vars = useMemo(() => (current ? templateVariables(current.body) : []), [current]);
   const result = current ? renderTemplate(current.body, values, new Date(), sig?.text ?? '') : '';
-  const missing = vars.filter((v) => !values[v]?.trim());
+  const missing = missingRequired(fields, values);
+  const blocked = missing.length > 0;
 
   const visible = templates.filter((t) => {
     const q = filter.trim().toLowerCase();
@@ -121,20 +123,17 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
                   Editar modelo
                 </button>
               </div>
-              {vars.length ? (
+              {fields.length ? (
                 <div className="grid-2">
-                  {vars.map((v, i) => (
-                    <label key={v} className="field">
-                      {variableLabel(v)}
-                      <input
-                        autoFocus={i === 0}
-                        value={values[v] ?? ''}
-                        onChange={(e) => setValues((s) => ({ ...s, [v]: e.target.value }))}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && e.ctrlKey) void doCopy();
-                        }}
-                      />
-                    </label>
+                  {fields.map((f, i) => (
+                    <FieldInput
+                      key={f.name}
+                      field={f}
+                      autoFocus={i === 0}
+                      value={values[f.name] ?? ''}
+                      onChange={(v) => setValues((s) => ({ ...s, [f.name]: v }))}
+                      onSubmit={() => !blocked && void doCopy()}
+                    />
                   ))}
                 </div>
               ) : (
@@ -157,15 +156,15 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
             <div className="box">
               <div className="box-head">
                 <strong>Resultado</strong>
-                {missing.length > 0 && <span className="warn small">Falta preencher: {missing.map(variableLabel).join(', ')}</span>}
+                {blocked && <span className="warn small">Obrigatório: {missing.map((f) => fieldLabel(f.name)).join(', ')}</span>}
               </div>
               <pre className="result">{result}</pre>
               <div className="actions">
-                <button className="primary" onClick={() => void doCopy()} title="Ctrl+Enter">
+                <button className="primary" disabled={blocked} onClick={() => void doCopy()} title="Ctrl+Enter">
                   Copiar
                 </button>
-                <button onClick={() => void doDiary()}>Copiar e salvar na nota do dia</button>
-                <button onClick={() => void doNote()}>Criar nota com este texto</button>
+                <button disabled={blocked} onClick={() => void doDiary()}>Copiar e salvar na nota do dia</button>
+                <button disabled={blocked} onClick={() => void doNote()}>Criar nota com este texto</button>
               </div>
             </div>
           </section>
@@ -175,9 +174,75 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
   );
 }
 
+function FieldInput({ field: f, value, onChange, onSubmit, autoFocus }: { field: Field; value: string; onChange: (v: string) => void; onSubmit: () => void; autoFocus?: boolean }) {
+  const label = (
+    <span>
+      {fieldLabel(f.name)}
+      {f.required && <span className="req" aria-label="obrigatório"> *</span>}
+    </span>
+  );
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && e.ctrlKey) onSubmit();
+  };
+  if (f.type === 'caixa') {
+    return (
+      <label className="field check-field">
+        <input type="checkbox" autoFocus={autoFocus} checked={!!value} onChange={(e) => onChange(e.target.checked ? '1' : '')} />
+        <span>
+          {label} <span className="muted small">(insere “{f.checkedText}”)</span>
+        </span>
+      </label>
+    );
+  }
+  if (f.type === 'lista') {
+    return (
+      <label className="field">
+        {label}
+        <select autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Escolha…</option>
+          {f.options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (f.type === 'longo') {
+    return (
+      <label className="field span-2">
+        {label}
+        <textarea rows={4} autoFocus={autoFocus} placeholder={f.hint} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
+      </label>
+    );
+  }
+  const type = f.type === 'numero' ? 'number' : f.type === 'data' ? 'date' : 'text';
+  return (
+    <label className="field">
+      {label}
+      <input type={type} autoFocus={autoFocus} placeholder={f.hint} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
+    </label>
+  );
+}
+
 function TemplateEditor({ template, onSave, onCancel }: { template: Template; onSave: (t: Template) => void; onCancel: () => void }) {
   const [t, setT] = useState(template);
-  const vars = templateVariables(t.body);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const fields = templateFields(t.body);
+
+  const insert = (snippet: string) => {
+    const el = area.current;
+    const start = el?.selectionStart ?? t.body.length;
+    const end = el?.selectionEnd ?? t.body.length;
+    const body = t.body.slice(0, start) + snippet + t.body.slice(end);
+    setT({ ...t, body });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + snippet.length, start + snippet.length);
+    });
+  };
+
   return (
     <div className="page">
       <header className="page-head">
@@ -188,28 +253,46 @@ function TemplateEditor({ template, onSave, onCancel }: { template: Template; on
           Salvar modelo
         </button>
       </header>
-      <div className="page-body">
-        <div className="box">
-          <div className="grid-2">
+      <div className="page-body two-cols">
+        <div className="col-main">
+          <div className="box">
+            <div className="grid-2">
+              <label className="field">
+                Nome
+                <input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} />
+              </label>
+              <label className="field">
+                Atalho (opcional)
+                <input value={t.shortcut} placeholder=";bd" onChange={(e) => setT({ ...t, shortcut: e.target.value })} />
+              </label>
+            </div>
             <label className="field">
-              Nome
-              <input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} />
+              Texto do modelo
+              <textarea ref={area} rows={16} className="mono" value={t.body} onChange={(e) => setT({ ...t, body: e.target.value })} />
             </label>
-            <label className="field">
-              Atalho (opcional)
-              <input value={t.shortcut} placeholder=";bd" onChange={(e) => setT({ ...t, shortcut: e.target.value })} />
-            </label>
+            <p className="small">
+              Campos que este modelo vai pedir:{' '}
+              {fields.length
+                ? fields.map((f) => `${fieldLabel(f.name)} (${f.type}${f.required ? ', obrigatório' : ''})`).join(' · ')
+                : 'nenhum'}
+            </p>
           </div>
-          <label className="field">
-            Texto do modelo
-            <textarea rows={14} value={t.body} onChange={(e) => setT({ ...t, body: e.target.value })} />
-          </label>
-          <p className="muted small">
-            Use variáveis entre chaves duplas, por exemplo {'{{cliente}}'} ou {'{{protocolo}}'}. Automáticas: {'{{saudacao}}'} (Bom dia/Boa
-            tarde/Boa noite), {'{{data}}'}, {'{{hora}}'}, {'{{dia_semana}}'} e {'{{assinatura}}'}.
-          </p>
-          <p className="small">Campos que este modelo vai pedir: {vars.length ? vars.map(variableLabel).join(', ') : 'nenhum'}</p>
         </div>
+        <aside className="col-side guide" aria-label="Como montar">
+          <div className="box">
+            <strong>Como montar</strong>
+            <span className="muted small">Clique para inserir no ponto onde está o cursor. Troque o nome do campo como quiser (sem espaços, use _).</span>
+            {KEYWORD_GUIDE.map((k) => (
+              <button key={k.label} className="guide-item" onClick={() => insert(k.snippet)}>
+                <span className="guide-top">
+                  <strong>{k.label}</strong>
+                  <code>{k.snippet}</code>
+                </span>
+                <span className="muted small">{k.help}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
       </div>
     </div>
   );

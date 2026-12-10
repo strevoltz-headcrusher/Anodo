@@ -1,56 +1,198 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { dirname } from '../lib/storage';
 import { useAutosave } from '../lib/useAutosave';
 import type { Vault } from '../lib/useVault';
-import { formatTime, freePath, noteTitle } from '../lib/vault';
+import {
+  deleteForever,
+  duplicateNote,
+  listTrash,
+  moveItem,
+  moveToTrash,
+  renameFolder,
+  restoreFromTrash,
+  retitleNote,
+  type TrashItem,
+} from '../lib/noteOps';
+import { formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
+import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
 import { MarkdownEditor, PlainEditor } from './NoteEditor';
 import { NoteTree } from './NoteTree';
 
 interface Props {
   vault: Vault;
   openPath: string | null;
+  /** Nota recém-criada: já posiciona o cursor no título. */
+  focusTitle: boolean;
   onOpen: (path: string | null) => void;
   onNewNote: (dir: string) => void;
-  onNewFolder: (dir: string) => void;
   onImport: () => void;
   onOpenDiary: () => void;
   canImport: boolean;
+  notify: (msg: string) => void;
 }
 
-export function NotesView({ vault, openPath, onOpen, onNewNote, onNewFolder, onImport, onOpenDiary, canImport }: Props) {
+type DialogState =
+  | { kind: 'none' }
+  | { kind: 'move'; path: string }
+  | { kind: 'rename-folder'; path: string }
+  | { kind: 'new-folder'; dir: string }
+  | { kind: 'empty-trash' }
+  | { kind: 'delete-forever'; item: TrashItem };
+
+const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
+
+export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onImport, onOpenDiary, canImport, notify }: Props) {
   const [content, setContent] = useState<string | null>(null);
+  const [rev, setRev] = useState(0); // força recarregar o editor quando o arquivo muda por fora
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dir, setDir] = useState('');
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [dialog, setDialog] = useState<DialogState>({ kind: 'none' });
+  const [showTrash, setShowTrash] = useState(false);
   const { state, change, flush } = useAutosave(vault.storage, openPath, vault.updateIndex);
+  const { storage } = vault;
+  const titleRef = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState('');
 
   // Carrega a nota escolhida.
   useEffect(() => {
     let alive = true;
     setContent(null);
     setLoadError(null);
+    setTitle(openPath ? noteTitle(openPath) : '');
     if (!openPath) return;
+    setShowTrash(false);
     setDir(dirname(openPath));
-    vault.storage
+    storage
       .read(openPath)
       .then((t) => alive && setContent(t))
       .catch((e) => alive && setLoadError(String(e)));
     return () => {
       alive = false;
     };
-  }, [openPath, vault.storage]);
+  }, [openPath, storage]);
+
+  useEffect(() => {
+    if (focusTitle && openPath) window.setTimeout(() => titleRef.current?.select(), 80);
+  }, [focusTitle, openPath]);
+
+  const folders = useMemo(
+    () =>
+      vault.entries
+        .filter((e) => e.kind === 'dir' && !isHidden(e.path))
+        .map((e) => e.path)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    [vault.entries],
+  );
+  const trash = useMemo(() => listTrash(vault.entries), [vault.entries]);
+  const isDir = (p: string) => vault.entries.some((e) => e.path === p && e.kind === 'dir');
+
+  /** Operação que muda caminhos: grava antes; depois acerta favoritas e a nota aberta. */
+  const relocate = useCallback(
+    async (from: string, op: () => Promise<string | null>, message?: string): Promise<string | null> => {
+      try {
+        await flush();
+        const to = await op();
+        await vault.remapAfter(from, to);
+        if (openPath && (openPath === from || openPath.startsWith(from + '/'))) {
+          onOpen(to ? to + openPath.slice(from.length) : null);
+        }
+        await vault.refresh();
+        if (message) notify(message);
+        return to;
+      } catch (e) {
+        notify(errText(e));
+        return null;
+      }
+    },
+    [flush, vault, openPath, onOpen, notify],
+  );
+
+  const toTrash = (path: string) =>
+    void relocate(
+      path,
+      async () => {
+        await moveToTrash(storage, path);
+        return null;
+      },
+      `"${noteTitle(path)}" foi para a Lixeira`,
+    );
+
+  const moveTo = (path: string, dest: string) =>
+    void relocate(path, () => moveItem(storage, path, dest), `Movido para ${dest ? dest.split('/').join(' / ') : 'a raiz'}`);
+
+  const toggleFavorite = (path: string) => {
+    const fav = vault.favorites.includes(path);
+    void vault.saveFavorites(fav ? vault.favorites.filter((p) => p !== path) : [...vault.favorites, path]);
+  };
+
+  const run = (fn: () => Promise<void>) => () => void fn().catch((e) => notify(errText(e)));
+
+  const openMenu = (e: MouseEvent, path: string, kind: 'file' | 'dir') => {
+    e.preventDefault();
+    const items: MenuItem[] =
+      kind === 'file'
+        ? [
+            { label: 'Abrir', onClick: () => onOpen(path) },
+            {
+              label: 'Renomear',
+              onClick: () => {
+                onOpen(path);
+                window.setTimeout(() => titleRef.current?.select(), 80);
+              },
+            },
+            { label: 'Mover para…', onClick: () => setDialog({ kind: 'move', path }) },
+            {
+              label: 'Duplicar',
+              onClick: run(async () => {
+                await flush();
+                const p = await duplicateNote(storage, path);
+                await vault.refresh();
+                onOpen(p);
+              }),
+            },
+            { label: vault.favorites.includes(path) ? 'Tirar das favoritas' : 'Fixar nas favoritas', onClick: () => toggleFavorite(path) },
+            { label: 'Excluir (vai para a Lixeira)', danger: true, onClick: () => toTrash(path) },
+          ]
+        : [
+            { label: 'Nova nota aqui', onClick: () => onNewNote(path) },
+            { label: 'Nova pasta aqui', onClick: () => setDialog({ kind: 'new-folder', dir: path }) },
+            { label: 'Renomear pasta', onClick: () => setDialog({ kind: 'rename-folder', path }) },
+            { label: 'Mover para…', onClick: () => setDialog({ kind: 'move', path }) },
+            { label: 'Excluir pasta (vai para a Lixeira)', danger: true, onClick: () => toTrash(path) },
+          ];
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  // ----- Título da nota: manda no nome do arquivo -----
+  const commitTitle = async () => {
+    if (!openPath) return;
+    const t = title.trim();
+    if (!t || t === noteTitle(openPath)) {
+      setTitle(noteTitle(openPath));
+      return;
+    }
+    const to = await relocate(openPath, () => retitleNote(storage, openPath, t));
+    if (to === openPath) {
+      // Mesmo arquivo (só mudou maiúscula/minúscula): recarrega o "# Título" no editor.
+      setContent(await storage.read(to));
+      setRev((r) => r + 1);
+    } else if (!to) setTitle(noteTitle(openPath));
+  };
 
   const convertToMd = useCallback(async () => {
     if (!openPath) return;
     await flush();
-    const text = await vault.storage.read(openPath);
-    const target = await freePath(vault.storage, dirname(openPath), noteTitle(openPath), '.md');
+    const text = await storage.read(openPath);
+    const target = await freePath(storage, dirname(openPath), noteTitle(openPath), '.md');
     // Mantém o .txt original; a nota nova recebe o texto num bloco para não perder formatação.
-    await vault.storage.write(target, `# ${noteTitle(openPath)}\n\n\`\`\`\n${text}\n\`\`\`\n`);
+    await storage.write(target, `# ${noteTitle(openPath)}\n\n\`\`\`\n${text}\n\`\`\`\n`);
     await vault.refresh();
     onOpen(target);
-  }, [openPath, flush, vault, onOpen]);
+  }, [openPath, flush, storage, vault, onOpen]);
 
   const isTxt = openPath?.toLowerCase().endsWith('.txt') ?? false;
+  const isFav = openPath ? vault.favorites.includes(openPath) : false;
 
   return (
     <div className="notes-view">
@@ -58,7 +200,7 @@ export function NotesView({ vault, openPath, onOpen, onNewNote, onNewFolder, onI
         <div className="panel-head">
           <strong>Pastas</strong>
           <span className="spacer" />
-          <button className="ghost small" onClick={() => onNewFolder(dir)} title="Nova pasta dentro da pasta selecionada">
+          <button className="ghost small" onClick={() => setDialog({ kind: 'new-folder', dir })} title="Nova pasta dentro da pasta selecionada">
             + Pasta
           </button>
           <button className="ghost small" onClick={() => onNewNote(dir)} title="Nova nota na pasta selecionada">
@@ -68,45 +210,230 @@ export function NotesView({ vault, openPath, onOpen, onNewNote, onNewFolder, onI
         <div className="panel-sub">
           Pasta selecionada: <b>{dir || 'raiz'}</b>
         </div>
-        <NoteTree root={vault.tree} selected={openPath} selectedDir={dir} onOpen={onOpen} onSelectDir={setDir} />
-        {canImport && (
-          <button className="ghost import-btn" onClick={onImport}>
-            Importar pasta de .txt antigos
+        <NoteTree
+          root={vault.tree}
+          favorites={vault.favorites}
+          selected={openPath}
+          selectedDir={dir}
+          onOpen={onOpen}
+          onSelectDir={setDir}
+          onContext={openMenu}
+          onDrop={moveTo}
+        />
+        <div className="tree-foot">
+          <button className={`ghost${showTrash ? ' on' : ''}`} onClick={() => setShowTrash((v) => !v)}>
+            🗑 Lixeira{trash.length ? ` (${trash.length})` : ''}
           </button>
-        )}
+          {canImport && (
+            <button className="ghost" onClick={onImport}>
+              Importar .txt antigos
+            </button>
+          )}
+        </div>
       </section>
 
-      <article className="note-area">
-        <header className="note-head">
-          <span className="crumbs">{openPath ? dirname(openPath).split('/').filter(Boolean).join(' / ') || 'raiz' : ''}</span>
-          <strong className="note-title">{openPath ? noteTitle(openPath) : 'Nenhuma nota aberta'}</strong>
-          <span className="spacer" />
-          <SaveBadge state={state} />
-        </header>
+      {showTrash ? (
+        <TrashPanel
+          items={trash}
+          onRestore={(it) =>
+            run(async () => {
+              const p = await restoreFromTrash(storage, it);
+              await vault.refresh();
+              notify(`Restaurado em ${p.split('/').join(' / ')}`);
+            })()
+          }
+          onDelete={(it) => setDialog({ kind: 'delete-forever', item: it })}
+          onEmpty={() => setDialog({ kind: 'empty-trash' })}
+          onClose={() => setShowTrash(false)}
+        />
+      ) : (
+        <article className="note-area">
+          <header className="note-head">
+            {openPath ? (
+              <>
+                <span className="crumbs">{dirname(openPath).split('/').filter(Boolean).join(' / ') || 'raiz'} /</span>
+                <input
+                  ref={titleRef}
+                  className="title-input"
+                  aria-label="Título da nota (também é o nome do arquivo)"
+                  title="O título é também o nome do arquivo"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onBlur={() => void commitTitle()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                    if (e.key === 'Escape') {
+                      setTitle(noteTitle(openPath));
+                      window.setTimeout(() => titleRef.current?.blur());
+                    }
+                  }}
+                />
+                <SaveBadge state={state} />
+                <button className="ghost small" onClick={() => toggleFavorite(openPath)} aria-pressed={isFav} title="Fixar no topo da árvore">
+                  {isFav ? '★ Favorita' : '☆ Fixar'}
+                </button>
+                <button className="ghost small" onClick={() => setDialog({ kind: 'move', path: openPath })}>
+                  Mover
+                </button>
+                <button className="ghost small danger-text" onClick={() => toTrash(openPath)}>
+                  Excluir
+                </button>
+              </>
+            ) : (
+              <strong className="note-title">Nenhuma nota aberta</strong>
+            )}
+          </header>
 
-        {!openPath && (
-          <div className="empty">
-            <p>Escolha uma nota na árvore, abra o Diário de hoje ou crie uma nota nova.</p>
-            <button className="primary" onClick={onOpenDiary}>
-              Abrir o Diário de hoje
+          {!openPath && (
+            <div className="empty">
+              <p>Escolha uma nota na árvore, abra o Diário de hoje ou crie uma nota nova.</p>
+              <button className="primary" onClick={onOpenDiary}>
+                Abrir o Diário de hoje
+              </button>
+            </div>
+          )}
+          {loadError && <div className="error-box">Não foi possível abrir: {loadError}</div>}
+          {openPath &&
+            content !== null &&
+            (isTxt ? (
+              <PlainEditor key={`${openPath}#${rev}`} initial={content} onChange={change} onConvert={() => void convertToMd()} />
+            ) : (
+              <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={change} />
+            ))}
+        </article>
+      )}
+
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {dialog.kind === 'move' && (
+        <FolderPicker
+          folders={folders}
+          exclude={isDir(dialog.path) ? dialog.path : undefined}
+          onClose={() => setDialog({ kind: 'none' })}
+          onPick={(dest) => {
+            const path = dialog.path;
+            setDialog({ kind: 'none' });
+            moveTo(path, dest);
+          }}
+        />
+      )}
+      {dialog.kind === 'rename-folder' && (
+        <PromptDialog
+          title="Renomear pasta"
+          label="Novo nome"
+          initial={noteTitle(dialog.path)}
+          confirmLabel="Renomear"
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={(name) => {
+            const path = dialog.path;
+            setDialog({ kind: 'none' });
+            void relocate(path, () => renameFolder(storage, path, name)).then((to) => to && dir.startsWith(path) && setDir(to + dir.slice(path.length)));
+          }}
+        />
+      )}
+      {dialog.kind === 'new-folder' && (
+        <PromptDialog
+          title="Nova pasta"
+          label={`Dentro de: ${dialog.dir ? dialog.dir.split('/').join(' / ') : 'raiz'}`}
+          confirmLabel="Criar"
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={(name) => {
+            const parent = dialog.dir;
+            setDialog({ kind: 'none' });
+            run(async () => {
+              const p = await freePath(storage, parent, name, '');
+              await storage.mkdir(p);
+              await vault.refresh();
+              setDir(p);
+            })();
+          }}
+        />
+      )}
+      {dialog.kind === 'delete-forever' && (
+        <ConfirmDialog
+          title="Excluir de vez?"
+          text={`"${noteTitle(dialog.item.originalPath)}" será apagado e não poderá ser recuperado.`}
+          confirmLabel="Excluir de vez"
+          danger
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={() => {
+            const it = dialog.item;
+            setDialog({ kind: 'none' });
+            run(async () => {
+              await deleteForever(storage, it);
+              await vault.refresh();
+            })();
+          }}
+        />
+      )}
+      {dialog.kind === 'empty-trash' && (
+        <ConfirmDialog
+          title="Esvaziar a Lixeira?"
+          text={`${trash.length} item(ns) serão apagados e não poderão ser recuperados.`}
+          confirmLabel="Esvaziar"
+          danger
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={() => {
+            const items = trash;
+            setDialog({ kind: 'none' });
+            run(async () => {
+              for (const it of items) await deleteForever(storage, it);
+              await vault.refresh();
+              notify('Lixeira esvaziada');
+            })();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function TrashPanel(props: {
+  items: TrashItem[];
+  onRestore: (it: TrashItem) => void;
+  onDelete: (it: TrashItem) => void;
+  onEmpty: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <article className="note-area">
+      <header className="note-head">
+        <strong className="note-title">Lixeira</strong>
+        <span className="muted small">Os itens ficam aqui por 30 dias e depois são apagados sozinhos.</span>
+        <span className="spacer" />
+        <button className="ghost small" onClick={props.onClose}>
+          Fechar
+        </button>
+        <button className="danger small" disabled={!props.items.length} onClick={props.onEmpty}>
+          Esvaziar
+        </button>
+      </header>
+      <div className="trash-list">
+        {!props.items.length && <p className="muted">A Lixeira está vazia.</p>}
+        {props.items.map((it) => (
+          <div key={it.bucket} className="trash-row">
+            <div className="trash-info">
+              <strong>{noteTitle(it.originalPath)}</strong>
+              <span className="muted small">
+                {it.kind === 'dir' ? 'Pasta' : 'Nota'} · estava em {dirname(it.originalPath).split('/').join(' / ') || 'raiz'} · excluída em{' '}
+                {formatDate(it.deletedAt)} às {formatTime(it.deletedAt)}
+              </span>
+            </div>
+            <button className="primary small" onClick={() => props.onRestore(it)}>
+              Restaurar
+            </button>
+            <button className="ghost small danger-text" onClick={() => props.onDelete(it)}>
+              Excluir de vez
             </button>
           </div>
-        )}
-        {loadError && <div className="error-box">Não foi possível abrir: {loadError}</div>}
-        {openPath && content !== null &&
-          (isTxt ? (
-            <PlainEditor key={openPath} initial={content} onChange={change} onConvert={() => void convertToMd()} />
-          ) : (
-            <MarkdownEditor key={openPath} initial={content} onChange={change} />
-          ))}
-      </article>
-    </div>
+        ))}
+      </div>
+    </article>
   );
 }
 
 function SaveBadge({ state }: { state: ReturnType<typeof useAutosave>['state'] }) {
   if (state.kind === 'pending') return <span className="save-badge">Salvando…</span>;
-  if (state.kind === 'saved') return <span className="save-badge ok">Salvo automaticamente às {formatTime(state.at)}</span>;
+  if (state.kind === 'saved') return <span className="save-badge ok">Salvo às {formatTime(state.at)}</span>;
   if (state.kind === 'error') return <span className="save-badge err">Erro ao salvar: {state.message}</span>;
   return <span className="save-badge">Tudo salvo</span>;
 }

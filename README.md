@@ -2,7 +2,7 @@
 
 Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) com a identidade AM TECH, toda configurável para whitelabel.
 
-## Fase 1 (esta versão): Notas + Modelos
+## Versão 0.2: Notas + Modelos
 
 - **Pasta de notas** em qualquer lugar do PC, de preferência dentro do Google Drive. As notas são arquivos `.md` e `.txt` comuns.
 - **Salva sozinho** enquanto você digita, com gravação segura (nunca deixa um arquivo pela metade).
@@ -12,7 +12,24 @@ Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) 
 - **Diário automático**: `Diário/AAAA/MM/AAAA-MM-DD.md`, criado ao abrir o app.
 - **Busca em tudo** (Ctrl+K), sem diferenciar acentos e maiúsculas.
 - **Nova nota de qualquer lugar do Windows**: Ctrl+Alt+N.
-- **Modelos com variáveis**: `{{cliente}}`, `{{protocolo}}`… e automáticas `{{saudacao}}`, `{{data}}`, `{{hora}}`, `{{dia_semana}}`, `{{assinatura}}`. Copiar, copiar e salvar no diário, ou criar nota. Mais usados aparecem primeiro.
+- **Título que dá nome ao arquivo**: mudou o título no topo da nota, o arquivo é renomeado junto (sem sobrescrever outra nota).
+- **Organizar**: botão direito na árvore (abrir, renomear, mover, duplicar, fixar, excluir), arrastar notas e pastas para mover e **favoritas** fixadas no topo.
+- **Lixeira do Ânodo**: excluir nunca apaga na hora. O item vai para a Lixeira, pode ser restaurado e é apagado sozinho depois de 30 dias.
+- **Modelos com keywords** (painel "Como montar" no editor de modelos):
+
+  | Escreva | Vira |
+  |---|---|
+  | `{{cliente}}` | texto curto |
+  | `{{{observacoes}}}` | texto longo (várias linhas) |
+  | `{[urgente: URGENTE - ]}` | caixa de marcar: insere o texto se marcada |
+  | `{(tipo: corretiva \| preventiva)}` | lista de opções |
+  | `{#clientes}` | número |
+  | `{@visita}` / `{@visita=hoje}` | data (dd/mm/aaaa) |
+  | `{{porta=1/1/1/1}}` | valor padrão |
+  | `{{!protocolo}}` | obrigatório (não deixa copiar vazio) |
+  | `{{porta ? ex: 1/1/3/7}}` | dica dentro do campo |
+
+  Automáticas: `{{saudacao}}`, `{{data}}`, `{{hora}}`, `{{dia_semana}}`, `{{assinatura}}`. Copiar, copiar e salvar no diário, ou criar nota. Mais usados aparecem primeiro.
 - **Assinaturas** em texto puro e em versão com logo para e-mail.
 - **Aparência**: nome do app, subtítulo, logos, cores, tema claro/escuro e tela inicial. Fica em `.anodo/tema.json` dentro da pasta de notas.
 
@@ -29,12 +46,14 @@ Pasta de notas/
 └─ .anodo/
    ├─ modelos/*.md          um arquivo por modelo
    ├─ assinaturas/*.md      um arquivo por assinatura
-   └─ tema.json             aparência e marca
+   ├─ tema.json             aparência e marca
+   ├─ favoritas.json        notas fixadas no topo
+   └─ lixeira/              itens excluídos (30 dias)
 ```
 
 ## Instalar no Windows
 
-A cada envio para `main`, o GitHub Actions gera o instalador. Em **Actions › Instalador Windows › (última execução) › Artifacts**, baixe `Anodo-instalador-windows` e rode o `.exe`.
+A cada envio para `main`, o GitHub Actions gera o instalador. Em **Actions › Instalador Windows › (última execução) › Artifacts**, baixe `Anodo-instalador-windows` e rode o `.exe`. Se já houver uma versão instalada (inclusive a 0.1 em `.msi`), o instalador atualiza por cima e as notas não são tocadas.
 
 ## Desenvolvimento
 

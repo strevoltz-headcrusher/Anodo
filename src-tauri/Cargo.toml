@@ -1,6 +1,6 @@
 [package]
 name = "anodo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ânodo: notas, modelos, agenda e artefatos"
 authors = ["AM TECH"]
 edition = "2021"

@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage, cleanPath } from './storage';
 import { SearchIndex } from './search';
-import {
-  greeting,
-  parseSignature,
-  parseTemplate,
-  renderTemplate,
-  serializeSignature,
-  serializeTemplate,
-  signatureHtml,
-  sortTemplates,
-  templateVariables,
-} from './templates';
+import { parseSignature, parseTemplate, serializeSignature, serializeTemplate, signatureHtml, sortTemplates } from './templates';
+import { greeting, initialValues, missingRequired, renderTemplate, templateFields } from './keywords';
 import { parseTheme, DEFAULT_THEME } from './theme';
 import { appendToDiary, buildTree, createNote, diaryPath, ensureDiary, safeFileName } from './vault';
 
@@ -20,13 +11,13 @@ const at = (h: number, m = 0) => new Date(2026, 11, 10, h, m); // 10/12/2026, qu
 describe('modelos', () => {
   const body = '{{saudacao}}, equipe {{cliente}}. Protocolo {{protocolo}} em {{data}} às {{hora}}.\n{{cliente}}\n{{assinatura}}';
 
-  it('lista só as variáveis que a pessoa precisa preencher, sem repetir', () => {
-    expect(templateVariables(body)).toEqual(['cliente', 'protocolo']);
+  it('lista só os campos que a pessoa precisa preencher, sem repetir', () => {
+    expect(templateFields(body).map((f) => f.name)).toEqual(['cliente', 'protocolo']);
   });
 
   it('preenche automáticas e mostra [campo] no que faltou', () => {
-    const out = renderTemplate(body, { cliente: 'NexRio' }, at(14, 5), 'Marcus · AM TECH');
-    expect(out).toBe('Boa tarde, equipe NexRio. Protocolo [protocolo] em 10/12/2026 às 14:05.\nNexRio\nMarcus · AM TECH');
+    const out = renderTemplate(body, { cliente: 'Cliente X' }, at(14, 5), 'Fulano · AM TECH');
+    expect(out).toBe('Boa tarde, equipe Cliente X. Protocolo [protocolo] em 10/12/2026 às 14:05.\nCliente X\nFulano · AM TECH');
   });
 
   it('saudação pelo horário', () => {
@@ -37,8 +28,8 @@ describe('modelos', () => {
     expect(greeting(at(2))).toBe('Boa noite');
   });
 
-  it('aceita acentos no nome da variável', () => {
-    expect(templateVariables('{{endereço}} {{ nº }}')).toEqual(['endereço', 'nº']);
+  it('aceita acentos no nome do campo', () => {
+    expect(templateFields('{{endereço}} {{ nº }}').map((f) => f.name)).toEqual(['endereço', 'nº']);
   });
 
   it('lê e grava o arquivo do modelo sem perder nada', () => {
@@ -58,17 +49,64 @@ describe('modelos', () => {
   });
 });
 
+describe('keywords', () => {
+  const tpl = [
+    '{[urgente: URGENTE - ]}{{saudacao}}, {{!cliente=Cliente X}}.',
+    'Tipo: {(tipo: corretiva | preventiva)}. Porta {{porta ? ex: 1/1/3/7}}.',
+    'Afetados: {#afetados}. Visita: {@visita=hoje}. Prazo {@!prazo}.',
+    '{{{obs}}}',
+  ].join('\n');
+  const fields = templateFields(tpl);
+
+  it('reconhece cada tipo e modificador', () => {
+    const by = Object.fromEntries(fields.map((f) => [f.name, f]));
+    expect(fields.map((f) => f.name)).toEqual(['urgente', 'cliente', 'tipo', 'porta', 'afetados', 'visita', 'prazo', 'obs']);
+    expect(by.urgente).toMatchObject({ type: 'caixa', checkedText: 'URGENTE - ' });
+    expect(by.cliente).toMatchObject({ type: 'curto', required: true, defaultValue: 'Cliente X' });
+    expect(by.tipo).toMatchObject({ type: 'lista', options: ['corretiva', 'preventiva'] });
+    expect(by.porta).toMatchObject({ type: 'curto', hint: 'ex: 1/1/3/7' });
+    expect(by.afetados.type).toBe('numero');
+    expect(by.visita).toMatchObject({ type: 'data', defaultValue: 'hoje' });
+    expect(by.prazo).toMatchObject({ type: 'data', required: true });
+    expect(by.obs.type).toBe('longo');
+  });
+
+  it('valores iniciais: padrões e hoje', () => {
+    const v = initialValues(fields, at(9));
+    expect(v.cliente).toBe('Cliente X');
+    expect(v.visita).toBe('2026-12-10');
+    expect(v.urgente).toBe('');
+  });
+
+  it('obrigatórios travam até preencher', () => {
+    const v = initialValues(fields, at(9));
+    expect(missingRequired(fields, v).map((f) => f.name)).toEqual(['prazo']);
+    expect(missingRequired(fields, { ...v, prazo: '2026-12-11' })).toEqual([]);
+  });
+
+  it('monta o texto final', () => {
+    const v = { ...initialValues(fields, at(9)), urgente: '1', tipo: 'corretiva', afetados: '32', prazo: '2026-12-11', obs: 'linha 1\nlinha 2' };
+    expect(renderTemplate(tpl, v, at(9))).toBe(
+      'URGENTE - Bom dia, Cliente X.\nTipo: corretiva. Porta [porta].\nAfetados: 32. Visita: 10/12/2026. Prazo 11/12/2026.\nlinha 1\nlinha 2',
+    );
+  });
+
+  it('caixa desmarcada some e texto comum com chaves fica intacto', () => {
+    expect(renderTemplate('{[urgente: URGENTE - ]}Oi {x} {{ }}', {}, at(9))).toBe('Oi {x} {{ }}');
+  });
+});
+
 describe('assinaturas', () => {
   it('ida e volta do arquivo', () => {
-    const s = parseSignature('s.md', '---\nnome: Padrão\npadrao: sim\nlogo: sim\n---\nMarcus\nAM TECH\n');
-    expect(s).toMatchObject({ name: 'Padrão', isDefault: true, withLogo: true, text: 'Marcus\nAM TECH' });
+    const s = parseSignature('s.md', '---\nnome: Padrão\npadrao: sim\nlogo: sim\n---\nFulano\nAM TECH\n');
+    expect(s).toMatchObject({ name: 'Padrão', isDefault: true, withLogo: true, text: 'Fulano\nAM TECH' });
     expect(parseSignature('s.md', serializeSignature(s))).toEqual(s);
   });
 
   it('versão de e-mail escapa HTML e só põe logo quando pedido', () => {
-    const s = parseSignature('s.md', '---\nlogo: sim\n---\n<Marcus>\nAM & TECH');
+    const s = parseSignature('s.md', '---\nlogo: sim\n---\n<Fulano>\nAM & TECH');
     const html = signatureHtml(s, 'data:image/png;base64,AAA', '#0E2340');
-    expect(html).toContain('&lt;Marcus&gt;');
+    expect(html).toContain('&lt;Fulano&gt;');
     expect(html).toContain('AM &amp; TECH');
     expect(html).toContain('<img src="data:image/png;base64,AAA"');
     expect(signatureHtml({ ...s, withLogo: false }, 'data:x', '#000')).not.toContain('<img');
@@ -79,7 +117,7 @@ describe('pasta de notas', () => {
   it('recusa caminhos que saem da pasta', () => {
     expect(() => cleanPath('../fora.md')).toThrow();
     expect(() => cleanPath('C:/Windows/x.md')).toThrow();
-    expect(cleanPath('Clientes\\NexRio\\OS.md')).toBe('Clientes/NexRio/OS.md');
+    expect(cleanPath('Clientes\\Cliente X\\OS.md')).toBe('Clientes/Cliente X/OS.md');
   });
 
   it('nome de arquivo seguro para o Windows', () => {
@@ -97,7 +135,7 @@ describe('pasta de notas', () => {
   it('árvore esconde a pasta interna e arquivos que não são notas, com Diário no topo', async () => {
     const s = new MemoryStorage({
       '.anodo/tema.json': '{}',
-      'Clientes/NexRio/OS.md': '',
+      'Clientes/Cliente X/OS.md': '',
       'Diário/2026/12/2026-12-10.md': '',
       'foto.jpg': '',
       'antigo.txt': '',
@@ -119,8 +157,8 @@ describe('pasta de notas', () => {
 
 describe('busca', () => {
   const idx = new SearchIndex();
-  idx.set({ path: 'a.md', title: 'Abertura OS NexRio', text: 'porta 1/1/3/7 rompimento na Tijuca' });
-  idx.set({ path: 'b.md', title: 'Comandos', text: 'show equipment ont status — NexRio' });
+  idx.set({ path: 'a.md', title: 'Abertura OS Clientealfa', text: 'porta 1/1/3/7 rompimento na Tijuca' });
+  idx.set({ path: 'b.md', title: 'Comandos', text: 'show equipment ont status — Clientealfa' });
   idx.set({ path: 'c.md', title: 'Diário', text: 'Reunião sobre atenuação' });
 
   it('ignora acentos e maiúsculas', () => {
@@ -129,8 +167,8 @@ describe('busca', () => {
   });
 
   it('título pesa mais e todas as palavras precisam aparecer', () => {
-    expect(idx.search('nexrio').map((h) => h.path)).toEqual(['a.md', 'b.md']);
-    expect(idx.search('nexrio tijuca').map((h) => h.path)).toEqual(['a.md']);
+    expect(idx.search('clientealfa').map((h) => h.path)).toEqual(['a.md', 'b.md']);
+    expect(idx.search('clientealfa tijuca').map((h) => h.path)).toEqual(['a.md']);
     expect(idx.search('   ')).toEqual([]);
   });
 

@@ -11,17 +11,20 @@ usos: 0
 ---
 {{saudacao}}, pessoal! Seguem as pendências de hoje ({{data}}):
 
-- {{pendencia}}
+{{{pendencias}}}
 `,
   [`${APP_DIR}/modelos/Abertura de OS.md`]: `---
 nome: Abertura de OS (exemplo)
 atalho: ;os
 usos: 0
 ---
-{{saudacao}}, equipe {{cliente}}.
+{[urgente: URGENTE - ]}{{saudacao}}, equipe {{!cliente}}.
 
-Solicito abertura de OS corretiva, protocolo {{protocolo}}, porta {{porta}}, endereço {{endereço}}.
-Registro feito em {{data}} às {{hora}}.
+Solicito abertura de OS {(tipo: corretiva | preventiva | instalação)}, protocolo {{!protocolo}}, porta {{porta ? ex: 1/1/3/7}}, endereço {{endereço}}.
+Clientes afetados: {#clientes_afetados}. Visita prevista para {@data_visita=hoje}.
+
+Observações:
+{{{observacoes}}}
 
 {{assinatura}}
 `,
@@ -57,6 +60,15 @@ show equipment ont optics 1/1/3/7/12
 \`\`\`
 `,
 };
+
+/**
+ * Exemplos da versão 0.1, identificados pela impressão digital do conteúdo.
+ * Se ainda estiverem intactos, a 0.2 manda para a Lixeira e cria os novos.
+ */
+export const LEGACY_STARTER_HASHES: ReadonlySet<string> = new Set(['00f054bb', 'ce476270', 'e8b7c28f', '36bb506e']);
+
+/** Sobe quando os exemplos mudam. */
+export const STARTER_VERSION = 2;
 
 /** Notas de exemplo para a demonstração no navegador. */
 export const DEMO_FILES: Record<string, string> = {

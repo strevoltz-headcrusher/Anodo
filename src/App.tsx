@@ -4,7 +4,7 @@ import { DEMO_FILES } from './lib/seed';
 import { TauriStorage, isTauri } from './lib/tauriStorage';
 import { themeCssVars, type Theme } from './lib/theme';
 import { useVault } from './lib/useVault';
-import { IMPORT_DIR, INBOX_DIR, createNote, ensureDiary, freePath } from './lib/vault';
+import { IMPORT_DIR, INBOX_DIR, createNote, ensureDiary } from './lib/vault';
 import { AppearanceView } from './components/AppearanceView';
 import { NotesView } from './components/NotesView';
 import { SearchPalette } from './components/SearchPalette';
@@ -64,15 +64,16 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
   const vault = useVault(storage);
   const [view, setView] = useState<View>('notas');
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null); // nota recém-criada: foca o título
   const [searching, setSearching] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [preview, setPreview] = useState<Theme | null>(null);
   const started = useRef(false);
 
   const theme = preview ?? vault.theme;
-  const notify = useCallback((msg: string) => {
+  const notify = useCallback((msg: string, ms = 2500) => {
     setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2500);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), ms);
   }, []);
 
   const open = useCallback((path: string | null) => {
@@ -94,19 +95,9 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
       const p = await createNote(storage, dir);
       await vault.refresh();
       open(p);
+      setFresh(p);
     },
     [storage, vault, open],
-  );
-
-  const newFolder = useCallback(
-    async (dir: string) => {
-      const name = window.prompt('Nome da nova pasta');
-      if (!name?.trim()) return;
-      const p = (await freePath(storage, dir, name, '')).replace(/\/$/, '');
-      await storage.mkdir(p);
-      await vault.refresh();
-    },
-    [storage, vault],
   );
 
   const importOld = useCallback(async () => {
@@ -116,6 +107,13 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     await vault.refresh();
     notify(`${n} arquivo(s) importado(s) para a pasta ${IMPORT_DIR}`);
   }, [storage, vault, notify]);
+
+  // Avisos da pasta (ex.: modelos de exemplo atualizados).
+  useEffect(() => {
+    if (!vault.notice) return;
+    notify(vault.notice, 8000);
+    vault.clearNotice();
+  }, [vault.notice, vault, notify]);
 
   // Tela inicial conforme a configuração de Aparência.
   useEffect(() => {
@@ -197,7 +195,8 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             openPath={openPath}
             onOpen={open}
             onNewNote={(d) => void newNote(d)}
-            onNewFolder={(d) => void newFolder(d)}
+            focusTitle={fresh !== null && fresh === openPath}
+            notify={notify}
             onImport={() => void importOld()}
             onOpenDiary={() => void openDiary()}
             canImport={desktop}

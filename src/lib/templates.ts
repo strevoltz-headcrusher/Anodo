@@ -1,17 +1,15 @@
-import { formatDate, formatTime } from './vault';
+export { AUTO_VARS, autoValues, fieldLabel, greeting, renderTemplate, templateFields } from './keywords';
 
 // Modelos de texto: arquivos .md em .anodo/modelos, com cabeçalho simples
 //
 //   ---
-//   nome: Abertura de OS · NexRio
-//   atalho: ;osnex
+//   nome: Abertura de OS
+//   atalho: ;os
 //   usos: 12
 //   ---
 //   {{saudacao}}, equipe {{cliente}}. ...
 //
-// Variáveis entre chaves duplas. As automáticas são preenchidas sozinhas.
-
-export const AUTO_VARS = ['saudacao', 'data', 'hora', 'dia_semana', 'assinatura'] as const;
+// Os campos (keywords) estão descritos em keywords.ts.
 
 export interface Frontmatter {
   meta: Record<string, string>;
@@ -34,55 +32,6 @@ export function stringifyFrontmatter(meta: Record<string, string>, body: string)
     .filter(([, v]) => v !== undefined && v !== '')
     .map(([k, v]) => `${k}: ${String(v).replace(/\r?\n/g, ' ')}`);
   return `---\n${lines.join('\n')}\n---\n${body}`;
-}
-
-const VAR_RE = /\{\{\s*([\p{L}\p{N}_]+)\s*\}\}/gu;
-
-/** Variáveis que o usuário precisa preencher, na ordem em que aparecem, sem repetir e sem as automáticas. */
-export function templateVariables(body: string): string[] {
-  const seen = new Set<string>();
-  for (const m of body.matchAll(VAR_RE)) {
-    const name = m[1];
-    if (!(AUTO_VARS as readonly string[]).includes(name)) seen.add(name);
-  }
-  return [...seen];
-}
-
-export function greeting(d: Date): string {
-  const h = d.getHours();
-  if (h >= 5 && h < 12) return 'Bom dia';
-  if (h >= 12 && h < 18) return 'Boa tarde';
-  return 'Boa noite';
-}
-
-const WEEKDAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-
-export function autoValues(d: Date, signature = ''): Record<string, string> {
-  return {
-    saudacao: greeting(d),
-    data: formatDate(d),
-    hora: formatTime(d),
-    dia_semana: WEEKDAYS[d.getDay()],
-    assinatura: signature,
-  };
-}
-
-/**
- * Preenche o modelo. Variável sem valor fica visível como [nome], para ninguém
- * enviar um texto com buraco sem perceber.
- */
-export function renderTemplate(body: string, values: Record<string, string>, d = new Date(), signature = ''): string {
-  const all = { ...autoValues(d, signature), ...values };
-  return body.replace(VAR_RE, (_, name: string) => {
-    const v = all[name];
-    return v !== undefined && v !== '' ? v : `[${name}]`;
-  });
-}
-
-/** Rótulo legível para o formulário: "dia_semana" -> "Dia semana". */
-export function variableLabel(name: string): string {
-  const s = name.replace(/_/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 export interface Template {

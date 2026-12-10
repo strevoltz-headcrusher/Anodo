@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Entry, Storage } from './storage';
 import { SearchIndex } from './search';
-import { STARTER_FILES } from './seed';
+import { ensureStarters } from './starter';
+import { FAVORITES_PATH, parseFavorites, purgeTrash, remapFavorites } from './noteOps';
 import {
   parseSignature,
   parseTemplate,
@@ -29,22 +30,29 @@ export function useVault(storage: Storage) {
   const index = useRef(new SearchIndex());
   const [indexVersion, setIndexVersion] = useState(0);
   const indexedAt = useRef(new Map<string, string>());
+  const startersChecked = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     try {
       const list = await storage.list();
       setEntries(list);
 
-      // Primeira vez nesta pasta: cria os modelos e assinaturas de exemplo.
-      if (!list.some((e) => e.path === APP_DIR)) {
-        for (const [p, c] of Object.entries(STARTER_FILES)) {
-          if (!(await storage.exists(p))) await storage.write(p, c);
-        }
-        return refresh();
+      // Exemplos: cria na primeira vez e atualiza os de versões antigas (uma vez por sessão).
+      if (!startersChecked.current) {
+        startersChecked.current = true;
+        const firstTime = !list.some((e) => e.path === APP_DIR);
+        const replaced = await ensureStarters(storage, firstTime);
+        if (replaced) setNotice(`${replaced} exemplo(s) antigo(s) trocado(s) pelos novos. Os antigos estão na Lixeira.`);
+        const purged = await purgeTrash(storage, list);
+        if (firstTime || replaced || purged) return refresh();
       }
 
       const files = list.filter((e) => e.kind === 'file');
       const read = (p: string) => storage.read(p).catch(() => '');
+
+      setFavorites(parseFavorites(files.some((e) => e.path === FAVORITES_PATH) ? await read(FAVORITES_PATH) : null));
 
       const themeEntry = files.find((e) => e.path === THEME_PATH);
       setThemeState(parseTheme(themeEntry ? await read(THEME_PATH) : null));
@@ -132,8 +140,30 @@ export function useVault(storage: Storage) {
     [storage, signatures],
   );
 
+  const saveFavorites = useCallback(
+    async (list: string[]) => {
+      setFavorites(list);
+      await storage.write(FAVORITES_PATH, JSON.stringify(list, null, 2));
+    },
+    [storage],
+  );
+
+  /** Depois de renomear, mover ou excluir: mantém favoritas apontando para o lugar certo. */
+  const remapAfter = useCallback(
+    async (from: string, to: string | null) => {
+      const next = remapFavorites(favorites, from, to);
+      if (JSON.stringify(next) !== JSON.stringify(favorites)) await saveFavorites(next);
+    },
+    [favorites, saveFavorites],
+  );
+
   return {
     storage,
+    favorites,
+    saveFavorites,
+    remapAfter,
+    notice,
+    clearNotice: () => setNotice(null),
     entries,
     tree,
     theme,

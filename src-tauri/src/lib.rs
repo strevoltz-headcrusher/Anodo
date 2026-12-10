@@ -140,6 +140,24 @@ fn vault_exists(root: String, path: String) -> CmdResult<bool> {
     Ok(resolve(&root, &path)?.exists())
 }
 
+/// Apaga de vez, mas só dentro da Lixeira do Ânodo. Excluir uma nota é sempre
+/// mover para a Lixeira; daqui nada sai sem passar por lá.
+#[tauri::command]
+fn vault_remove(root: String, path: String) -> CmdResult<()> {
+    let norm = path.replace('\\', "/");
+    if !norm.starts_with(".anodo/lixeira/") || norm.trim_end_matches('/') == ".anodo/lixeira" {
+        return Err("Só é possível apagar de vez itens da Lixeira.".into());
+    }
+    let p = resolve(&root, &path)?;
+    if p.is_dir() {
+        fs::remove_dir_all(p).map_err(err)
+    } else if p.exists() {
+        fs::remove_file(p).map_err(err)
+    } else {
+        Ok(())
+    }
+}
+
 /// Copia os .txt e .md de uma pasta qualquer para dentro da pasta de notas,
 /// sem apagar nada da origem e sem sobrescrever nada do destino.
 #[tauri::command]
@@ -211,6 +229,7 @@ pub fn run() {
             vault_mkdir,
             vault_rename,
             vault_exists,
+            vault_remove,
             vault_import
         ])
         .run(tauri::generate_context!())
@@ -232,16 +251,16 @@ mod tests {
         let (_d, r) = root();
         assert!(resolve(&r, "../fora.md").is_err());
         assert!(resolve(&r, "a/../../fora.md").is_err());
-        assert!(resolve(&r, "Clientes/NexRio/OS.md").is_ok());
+        assert!(resolve(&r, "Clientes/Cliente X/OS.md").is_ok());
     }
 
     #[test]
     fn grava_le_e_lista() {
         let (_d, r) = root();
-        vault_write(r.clone(), "Clientes/NexRio/OS 4471.md".into(), "# OS\n".into()).unwrap();
-        assert_eq!(vault_read(r.clone(), "Clientes/NexRio/OS 4471.md".into()).unwrap(), "# OS\n");
+        vault_write(r.clone(), "Clientes/Cliente X/OS 4471.md".into(), "# OS\n".into()).unwrap();
+        assert_eq!(vault_read(r.clone(), "Clientes/Cliente X/OS 4471.md".into()).unwrap(), "# OS\n");
         let list = vault_list(r.clone()).unwrap();
-        assert!(list.iter().any(|e| e.path == "Clientes/NexRio/OS 4471.md" && e.kind == "file"));
+        assert!(list.iter().any(|e| e.path == "Clientes/Cliente X/OS 4471.md" && e.kind == "file"));
         assert!(list.iter().any(|e| e.path == "Clientes" && e.kind == "dir"));
         assert!(!list.iter().any(|e| e.path.ends_with(".anodo-tmp")));
     }
@@ -251,6 +270,19 @@ mod tests {
         let (d, r) = root();
         fs::write(d.path().join("velho.txt"), [b'a', 0xE7, 0xE3, b'o', 0x96]).unwrap();
         assert_eq!(vault_read(r, "velho.txt".into()).unwrap(), "a\u{e7}\u{e3}o\u{2013}");
+    }
+
+    #[test]
+    fn so_apaga_dentro_da_lixeira() {
+        let (_d, r) = root();
+        vault_write(r.clone(), "nota.md".into(), "x".into()).unwrap();
+        vault_write(r.clone(), ".anodo/lixeira/20261210-1000/nota.md".into(), "x".into()).unwrap();
+        assert!(vault_remove(r.clone(), "nota.md".into()).is_err());
+        assert!(vault_remove(r.clone(), ".anodo/lixeira".into()).is_err());
+        assert!(vault_remove(r.clone(), ".anodo/lixeira/../../nota.md".into()).is_err());
+        vault_remove(r.clone(), ".anodo/lixeira/20261210-1000".into()).unwrap();
+        assert!(!vault_exists(r.clone(), ".anodo/lixeira/20261210-1000".into()).unwrap());
+        assert!(vault_exists(r, "nota.md".into()).unwrap());
     }
 
     #[test]

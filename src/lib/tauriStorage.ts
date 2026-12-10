@@ -23,6 +23,9 @@ export class TauriStorage implements Storage {
   exists(path: string): Promise<boolean> {
     return invoke<boolean>('vault_exists', { root: this.root, path: cleanPath(path) });
   }
+  remove(path: string): Promise<void> {
+    return invoke('vault_remove', { root: this.root, path: cleanPath(path) });
+  }
   importFolder(source: string, dest: string): Promise<number> {
     return invoke<number>('vault_import', { root: this.root, source, dest: cleanPath(dest) });
   }
