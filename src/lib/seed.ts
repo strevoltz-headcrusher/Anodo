@@ -1,7 +1,7 @@
 import { APP_DIR } from './vault';
 
 // Conteúdo inicial que o Ânodo cria numa pasta nova. Os modelos são
-// exemplos provisórios: o Marcus vai trocar pelos textos reais.
+// exemplos genéricos.
 
 export const STARTER_FILES: Record<string, string> = {
   [`${APP_DIR}/modelos/Bom dia (equipe).md`]: `---
@@ -13,9 +13,9 @@ usos: 0
 
 - {{pendencia}}
 `,
-  [`${APP_DIR}/modelos/Abertura de OS - NexRio.md`]: `---
-nome: Abertura de OS · NexRio (exemplo)
-atalho: ;osnex
+  [`${APP_DIR}/modelos/Abertura de OS.md`]: `---
+nome: Abertura de OS (exemplo)
+atalho: ;os
 usos: 0
 ---
 {{saudacao}}, equipe {{cliente}}.
@@ -25,20 +25,20 @@ Registro feito em {{data}} às {{hora}}.
 
 {{assinatura}}
 `,
-  [`${APP_DIR}/assinaturas/Padrão AM TECH.md`]: `---
-nome: Padrão AM TECH
+  [`${APP_DIR}/assinaturas/Padrão.md`]: `---
+nome: Padrão
 padrao: sim
 logo: sim
 ---
-Marcus Augustus
-AM TECH · Suporte técnico
+Seu nome
+Sua empresa · Seu cargo
 `,
   [`${APP_DIR}/assinaturas/Curta.md`]: `---
 nome: Curta (WhatsApp)
 padrao: nao
 logo: nao
 ---
-Marcus · AM TECH
+Seu nome · Sua empresa
 `,
   ['Comandos ONT e OLT/Nokia ISAM - consultas.md']: `# Nokia ISAM - consultas
 
@@ -61,19 +61,19 @@ show equipment ont optics 1/1/3/7/12
 /** Notas de exemplo para a demonstração no navegador. */
 export const DEMO_FILES: Record<string, string> = {
   ...STARTER_FILES,
-  'Clientes/NexRio/Abertura OS 4471 - rompimento.md': `# Abertura OS 4471 - rompimento
+  'Clientes/Cliente Exemplo/Abertura OS 1234 - rompimento.md': `# Abertura OS 1234 - rompimento
 
-Boa tarde, equipe NexRio. Solicito abertura de OS corretiva para a porta **1/1/3/7**, com 32 clientes sem sinal desde 16:10.
+Boa tarde, equipe do Cliente Exemplo. Solicito abertura de OS corretiva para a porta **1/1/3/7**, com 32 clientes sem sinal desde 16:10.
 
-- CEO HUB Tijuca, cabo de 48 FO
+- CEO HUB Centro, cabo de 48 FO
 - Atenuação na CTO 12 acima de -27 dBm
 
 \`\`\`
 show equipment ont status pon 1/1/3/7
 \`\`\`
 `,
-  'Clientes/NexRio/Contatos técnicos.md': '# Contatos técnicos NexRio\n\n- NOC: [preencher]\n',
-  'Clientes/Nosso Wi-Fi/Reunião.md': '# Reunião Nosso Wi-Fi\n\n- [ ] Pauta\n',
+  'Clientes/Cliente Exemplo/Contatos técnicos.md': '# Contatos técnicos\n\n- NOC: [preencher]\n',
+  'Clientes/Outro Cliente/Reunião.md': '# Reunião\n\n- [ ] Pauta\n',
   'Pessoal/Ideias.md': '# Ideias\n\n',
   'Importados/bloco antigo.txt': 'texto antigo do bloco de notas\nlogin: (mover para o cofre)\n',
 };
