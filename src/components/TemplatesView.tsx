@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyText } from '../lib/clipboard';
-import { KEYWORD_GUIDE, fieldLabel, initialValues, missingRequired, renderTemplate, templateFields, type Field } from '../lib/keywords';
+import { KEYWORD_GUIDE, TYPE_LABEL, fieldLabel, initialValues, missingRequired, renderTemplate, templateFields } from '../lib/keywords';
+import { FieldInput } from './FieldInput';
+import { ConfirmDialog } from './Dialogs';
+import { KeywordHelp } from './KeywordHelp';
+import type { ExampleTemplate } from '../lib/keywordHelp';
 import type { Template } from '../lib/templates';
 import { TEMPLATES_DIR, type Vault } from '../lib/useVault';
 import { createNote, freePath } from '../lib/vault';
@@ -175,62 +179,23 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
   );
 }
 
-function FieldInput({ field: f, value, onChange, onSubmit, autoFocus }: { field: Field; value: string; onChange: (v: string) => void; onSubmit: () => void; autoFocus?: boolean }) {
-  const label = (
-    <span>
-      {fieldLabel(f.name)}
-      {f.required && <span className="req" aria-label="obrigatório"> *</span>}
-    </span>
-  );
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && e.ctrlKey) onSubmit();
-  };
-  if (f.type === 'caixa') {
-    return (
-      <label className="field check-field">
-        <input type="checkbox" autoFocus={autoFocus} checked={!!value} onChange={(e) => onChange(e.target.checked ? '1' : '')} />
-        <span>
-          {label} <span className="muted small">(insere “{f.checkedText}”)</span>
-        </span>
-      </label>
-    );
-  }
-  if (f.type === 'lista') {
-    return (
-      <label className="field">
-        {label}
-        <select autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Escolha…</option>
-          {f.options.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
-  }
-  if (f.type === 'longo') {
-    return (
-      <label className="field span-2">
-        {label}
-        <textarea rows={4} autoFocus={autoFocus} placeholder={f.hint} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
-      </label>
-    );
-  }
-  const type = f.type === 'numero' ? 'number' : f.type === 'data' ? 'date' : 'text';
-  return (
-    <label className="field">
-      {label}
-      <input type={type} autoFocus={autoFocus} placeholder={f.hint} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
-    </label>
-  );
-}
-
 function TemplateEditor({ template, onSave, onCancel }: { template: Template; onSave: (t: Template) => void; onCancel: () => void }) {
   const [t, setT] = useState(template);
   const area = useRef<HTMLTextAreaElement>(null);
   const fields = templateFields(t.body);
+  const [help, setHelp] = useState(false);
+  const [pendingExample, setPendingExample] = useState<ExampleTemplate | null>(null);
+
+  const applyExample = (ex: ExampleTemplate) => {
+    setT((cur) => ({ ...cur, body: ex.body, name: cur.name === 'Novo modelo' || !cur.name.trim() ? ex.name : cur.name }));
+    setPendingExample(null);
+    setHelp(false);
+  };
+  const chooseExample = (ex: ExampleTemplate) => {
+    const trivial = !t.body.trim() || t.body.trim() === '{{saudacao}}, {{cliente}}.';
+    if (trivial) applyExample(ex);
+    else setPendingExample(ex);
+  };
 
   const insert = (snippet: string) => {
     const el = area.current;
@@ -249,6 +214,9 @@ function TemplateEditor({ template, onSave, onCancel }: { template: Template; on
       <header className="page-head">
         <h1>Editar modelo</h1>
         <span className="spacer" />
+        <button onClick={() => setHelp(true)} title="O que cada keyword faz, com exemplos">
+          ? Ajuda
+        </button>
         <button onClick={onCancel}>Cancelar</button>
         <button className="primary" onClick={() => onSave(t)} disabled={!t.name.trim()}>
           Salvar modelo
@@ -274,7 +242,7 @@ function TemplateEditor({ template, onSave, onCancel }: { template: Template; on
             <p className="small">
               Campos que este modelo vai pedir:{' '}
               {fields.length
-                ? fields.map((f) => `${fieldLabel(f.name)} (${f.type}${f.required ? ', obrigatório' : ''})`).join(' · ')
+                ? fields.map((f) => `${fieldLabel(f.name)} (${TYPE_LABEL[f.type]}${f.required ? ', obrigatório' : ''})`).join(' · ')
                 : 'nenhum'}
             </p>
           </div>
@@ -283,6 +251,9 @@ function TemplateEditor({ template, onSave, onCancel }: { template: Template; on
           <div className="box">
             <strong>Como montar</strong>
             <span className="muted small">Clique para inserir no ponto onde está o cursor. Troque o nome do campo como quiser (sem espaços, use _).</span>
+            <button className="ghost small help-link" onClick={() => setHelp(true)}>
+              Ver a Ajuda completa, com exemplos →
+            </button>
             {KEYWORD_GUIDE.map((k) => (
               <button key={k.label} className="guide-item" onClick={() => insert(k.snippet)}>
                 <span className="guide-top">
@@ -295,6 +266,16 @@ function TemplateEditor({ template, onSave, onCancel }: { template: Template; on
           </div>
         </aside>
       </div>
+      {help && <KeywordHelp onInsert={insert} onUseExample={chooseExample} onClose={() => setHelp(false)} />}
+      {pendingExample && (
+        <ConfirmDialog
+          title="Trocar o texto do modelo?"
+          text={`O texto atual será substituído pelo exemplo "${pendingExample.name}".`}
+          confirmLabel="Trocar"
+          onClose={() => setPendingExample(null)}
+          onConfirm={() => applyExample(pendingExample)}
+        />
+      )}
     </div>
   );
 }
