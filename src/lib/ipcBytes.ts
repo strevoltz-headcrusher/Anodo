@@ -10,3 +10,10 @@ export function toBytes(x: unknown): Uint8Array {
   if (x && typeof x === 'object' && 'byteLength' in x) return new Uint8Array(x as ArrayBufferLike);
   throw new Error(`Resposta em formato inesperado (${Object.prototype.toString.call(x)}).`);
 }
+
+/** Bytes em base64, em pedaços para não estourar a pilha com imagens grandes. */
+export function bytesToBase64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}

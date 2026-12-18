@@ -143,23 +143,13 @@ fn vault_read_bytes(root: String, path: String) -> CmdResult<tauri::ipc::Respons
     Ok(tauri::ipc::Response::new(fs::read(resolve(&root, &path)?).map_err(err)?))
 }
 
-/// Recebe os bytes no corpo da chamada; a pasta e o caminho vêm no cabeçalho.
+/// Grava um arquivo binário (imagem). Os bytes vêm em base64 dentro do JSON:
+/// funciona em qualquer caminho do IPC do Windows (o corpo cru nem sempre chega cru).
 #[tauri::command]
-fn vault_write_bytes(request: tauri::ipc::Request<'_>) -> CmdResult<()> {
-    let header = |name: &str| -> CmdResult<String> {
-        let raw = request
-            .headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| format!("Faltou o cabeçalho {name}"))?;
-        percent_decode(raw)
-    };
-    let root = header("x-anodo-root")?;
-    let path = header("x-anodo-path")?;
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Conteúdo binário esperado.".into());
-    };
-    write_atomic(&resolve(&root, &path)?, bytes)
+fn vault_write_base64(root: String, path: String, data: String) -> CmdResult<()> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(err)?;
+    write_atomic(&resolve(&root, &path)?, &bytes)
 }
 
 /// Lê uma imagem de fora da pasta de notas (foto escolhida no PC ou arrastada para o app).
@@ -174,23 +164,6 @@ fn read_external_image(path: String) -> CmdResult<tauri::ipc::Response> {
         return Err(format!("Arquivo não encontrado: {path}"));
     }
     Ok(tauri::ipc::Response::new(fs::read(p).map_err(err)?))
-}
-
-fn percent_decode(s: &str) -> CmdResult<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(err)?;
-            out.push(u8::from_str_radix(hex, 16).map_err(err)?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).map_err(err)
 }
 
 fn write_atomic(p: &Path, content: &[u8]) -> CmdResult<()> {
@@ -440,7 +413,7 @@ pub fn run() {
             vault_list_under,
             vault_read,
             vault_read_bytes,
-            vault_write_bytes,
+            vault_write_base64,
             read_external_image,
             vault_write,
             vault_mkdir,
@@ -530,9 +503,12 @@ mod tests {
     }
 
     #[test]
-    fn decodifica_caminho_do_cabecalho() {
-        assert_eq!(percent_decode("Di%C3%A1rio%2F2026").unwrap(), "Diário/2026");
-        assert_eq!(percent_decode("a%2").unwrap(), "a%2");
+    fn grava_imagem_em_base64() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path().to_string_lossy().to_string();
+        vault_write_base64(r.clone(), "Anexos/2026/12/a.png".into(), "AQID/w==".into()).unwrap();
+        assert_eq!(fs::read(dir.path().join("Anexos/2026/12/a.png")).unwrap(), vec![1, 2, 3, 255]);
+        assert!(vault_write_base64(r, "x.png".into(), "%%".into()).is_err());
     }
 
     #[test]

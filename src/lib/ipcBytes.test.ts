@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toBytes } from './ipcBytes';
+import { bytesToBase64, toBytes } from './ipcBytes';
 
 describe('bytes do lado nativo', () => {
   it('aceita ArrayBuffer, Uint8Array e lista de números', () => {
@@ -8,5 +8,13 @@ describe('bytes do lado nativo', () => {
     expect([...toBytes([7, 8, 9])]).toEqual([7, 8, 9]);
     expect([...toBytes(new Uint8Array([0, 1, 2, 3]).subarray(2))]).toEqual([2, 3]);
     expect(() => toBytes('x')).toThrow();
+  });
+});
+
+describe('base64', () => {
+  it('converte imagens grandes sem estourar', () => {
+    const big = new Uint8Array(200_000).map((_, i) => i % 256);
+    const back = Uint8Array.from(atob(bytesToBase64(big)), (c) => c.charCodeAt(0));
+    expect(back).toEqual(big);
   });
 });
