@@ -15,7 +15,9 @@ import {
   retitleNote,
   type TrashItem,
 } from '../lib/noteOps';
-import { formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
+import { diaryDateOf, diaryPath, formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
+import { diaryDays, ensureDiary } from '../lib/diary';
+import { DiaryNav } from './DiaryNav';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
 import { HistoryPanel } from './HistoryPanel';
 import { Icon } from './icons';
@@ -105,6 +107,17 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     [vault.entries],
   );
   const trash = useMemo(() => listTrash(vault.entries), [vault.entries]);
+  const days = useMemo(() => diaryDays(vault.entries), [vault.entries]);
+  const diaryDate = openPath ? diaryDateOf(openPath) : null;
+
+  /** Abre a nota do diário de um dia (criando se for hoje ou se pedirem). */
+  const openDay = (d: Date, create = false) =>
+    run(async () => {
+      const isToday = d.toDateString() === new Date().toDateString();
+      const p = isToday || create ? await ensureDiary(storage, d) : diaryPath(d);
+      if (isToday || create) await vault.refresh();
+      onOpen(p);
+    })();
   const isDir = (p: string) => vault.entries.some((e) => e.path === p && e.kind === 'dir');
 
   /** Operação que muda caminhos: grava antes; depois acerta favoritas e a nota aberta. */
@@ -357,6 +370,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
               </button>
             </div>
           )}
+          {diaryDate && <DiaryNav date={diaryDate} days={days} onOpen={(d) => openDay(d)} onCreate={(d) => openDay(d, true)} />}
           {loadError && <div className="error-box">Não foi possível abrir: {loadError}</div>}
           {openPath && content !== null && (
             <HistoryPanel

@@ -3,7 +3,8 @@ import { copyText } from '../lib/clipboard';
 import { KEYWORD_GUIDE, fieldLabel, initialValues, missingRequired, renderTemplate, templateFields, type Field } from '../lib/keywords';
 import type { Template } from '../lib/templates';
 import { TEMPLATES_DIR, type Vault } from '../lib/useVault';
-import { appendToDiary, createNote, freePath } from '../lib/vault';
+import { createNote, freePath } from '../lib/vault';
+import { appendToDiary } from '../lib/diary';
 
 interface Props {
   vault: Vault;

@@ -99,7 +99,6 @@ export async function createNote(storage: Storage, dir: string, title = 'Nova no
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
 export function formatDate(d: Date): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
@@ -116,20 +115,9 @@ export function diaryPath(d: Date): string {
   return `${DIARY_DIR}/${y}/${m}/${y}-${m}-${pad(d.getDate())}.md`;
 }
 
-/** Abre a nota do dia, criando se ainda não existe. */
-export async function ensureDiary(storage: Storage, d = new Date()): Promise<string> {
-  const path = diaryPath(d);
-  if (!(await storage.exists(path))) {
-    await storage.write(path, `# ${WEEKDAYS[d.getDay()]}, ${formatDate(d)}\n\n`);
-  }
-  return path;
-}
-
-/** Acrescenta um bloco com horário no fim da nota do dia. */
-export async function appendToDiary(storage: Storage, title: string, body: string, d = new Date()): Promise<string> {
-  const path = await ensureDiary(storage, d);
-  const current = await storage.read(path);
-  const sep = current.endsWith('\n\n') ? '' : current.endsWith('\n') ? '\n' : '\n\n';
-  await storage.write(path, `${current}${sep}## ${formatTime(d)} · ${title}\n\n${body.trim()}\n\n`);
-  return path;
+/** Data da nota do diário pelo caminho (Diário/2026/12/2026-12-10.md), ou null se não for do diário. */
+export function diaryDateOf(path: string): Date | null {
+  const m = new RegExp(`^${DIARY_DIR}/(\\d{4})/(\\d{2})/(\\d{4})-(\\d{2})-(\\d{2})\\.md$`).exec(path);
+  if (!m || m[1] !== m[3] || m[2] !== m[4]) return null;
+  return new Date(+m[3], +m[4] - 1, +m[5]);
 }

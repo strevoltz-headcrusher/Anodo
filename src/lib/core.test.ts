@@ -4,7 +4,8 @@ import { SearchIndex } from './search';
 import { parseSignature, parseTemplate, serializeSignature, serializeTemplate, signatureHtml, sortTemplates } from './templates';
 import { greeting, initialValues, missingRequired, renderTemplate, templateFields } from './keywords';
 import { parseTheme, DEFAULT_THEME } from './theme';
-import { appendToDiary, buildTree, createNote, diaryPath, ensureDiary, safeFileName } from './vault';
+import { buildTree, createNote, diaryPath, safeFileName } from './vault';
+import { appendToDiary, ensureDiary } from './diary';
 
 const at = (h: number, m = 0) => new Date(2026, 11, 10, h, m); // 10/12/2026, quinta-feira
 
@@ -147,11 +148,12 @@ describe('pasta de notas', () => {
   it('diário do dia: cria uma vez e acrescenta blocos com horário', async () => {
     const s = new MemoryStorage();
     expect(diaryPath(at(9))).toBe('Diário/2026/12/2026-12-10.md');
-    const p = await ensureDiary(s, at(9));
-    expect(await s.read(p)).toBe('# Quinta, 10/12/2026\n\n');
+    const p = await ensureDiary(s, at(9), at(9));
+    const head = '# Quinta-feira, 10/12/2026\n\n## Tarefas\n\n## Anotações\n';
+    expect(await s.read(p)).toBe(head);
     await ensureDiary(s, at(10));
     await appendToDiary(s, 'Bom dia', 'Bom dia, pessoal!', at(9, 3));
-    expect(await s.read(p)).toBe('# Quinta, 10/12/2026\n\n## 09:03 · Bom dia\n\nBom dia, pessoal!\n\n');
+    expect(await s.read(p)).toBe(`${head}\n## 09:03 · Bom dia\n\nBom dia, pessoal!\n\n`);
   });
 });
 

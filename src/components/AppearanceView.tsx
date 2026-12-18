@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fileToDataUrl } from '../lib/clipboard';
 import { DEFAULT_THEME, PRESET_COLORS, type Theme } from '../lib/theme';
+import type { Storage } from '../lib/storage';
+import { DiarySettings } from './DiarySettings';
 import defaultLogo from '../assets/logo-am-branco.png';
 
 interface Props {
@@ -10,11 +12,12 @@ interface Props {
   folder: string;
   onChangeFolder?: () => void;
   notify: (msg: string) => void;
+  storage: Storage;
 }
 
 const MAX_LOGO_BYTES = 400_000;
 
-export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolder, notify }: Props) {
+export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolder, notify, storage }: Props) {
   const [t, setT] = useState(theme);
   useEffect(() => setT(theme), [theme]);
 
@@ -38,7 +41,7 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Aparência e marca</h1>
+        <h1>Aparência e configurações</h1>
         <span className="spacer" />
         <button onClick={() => update({ ...DEFAULT_THEME })}>Voltar ao padrão AM TECH</button>
         <button
@@ -89,6 +92,8 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
               <ColorField label="Fundo" value={t.background} onChange={(v) => update({ background: v })} />
             </div>
           </section>
+
+          <DiarySettings storage={storage} notify={notify} />
         </div>
 
         <div className="col-side">

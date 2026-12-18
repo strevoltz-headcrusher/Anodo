@@ -4,7 +4,8 @@ import { DEMO_FILES } from './lib/seed';
 import { TauriStorage, isTauri } from './lib/tauriStorage';
 import { themeCssVars, type Theme } from './lib/theme';
 import { useVault } from './lib/useVault';
-import { IMPORT_DIR, INBOX_DIR, createNote, ensureDiary } from './lib/vault';
+import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf } from './lib/vault';
+import { ensureDiary } from './lib/diary';
 import { AppearanceView } from './components/AppearanceView';
 import { NotesView } from './components/NotesView';
 import { SearchPalette } from './components/SearchPalette';
@@ -120,10 +121,34 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     if (vault.loading || started.current) return;
     started.current = true;
     const last = localStorage.getItem(LAST_KEY);
+    if (vault.theme.openOnStart === 'diario') {
+      void openDiary();
+      return;
+    }
+    // A nota do dia nasce sozinha mesmo quando o app abre em outra tela.
+    void ensureDiary(storage).then(() => vault.refresh());
     if (vault.theme.openOnStart === 'modelos') setView('modelos');
     else if (vault.theme.openOnStart === 'ultima' && last && vault.entries.some((e) => e.path === last)) open(last);
-    else void openDiary();
-  }, [vault.loading, vault.theme.openOnStart, vault.entries, open, openDiary]);
+  }, [vault.loading, vault.theme.openOnStart, vault.entries, open, openDiary, storage, vault]);
+
+  // Virada do dia com o app aberto: cria a nota nova e, se o diário de ontem estava na tela, passa para ela.
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+  const refresh = vault.refresh;
+  const dayRef = useRef(new Date().toDateString());
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const now = new Date();
+      if (now.toDateString() === dayRef.current) return;
+      dayRef.current = now.toDateString();
+      void ensureDiary(storage, now).then(async (p) => {
+        await refresh();
+        const showing = openPathRef.current;
+        if (showing && diaryDateOf(showing) && showing !== p) open(p);
+      });
+    }, 30_000);
+    return () => window.clearInterval(t);
+  }, [storage, refresh, open]);
 
   // Atalhos dentro do app.
   useEffect(() => {
@@ -215,6 +240,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             folder={desktop ? root : 'Notas de exemplo (navegador)'}
             onChangeFolder={onChangeFolder}
             notify={notify}
+            storage={storage}
           />
         )}
         {(view === 'agenda' || view === 'artefatos' || view === 'capturas' || view === 'cofre') && <ComingSoon view={view} />}

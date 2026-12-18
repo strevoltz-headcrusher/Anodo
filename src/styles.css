@@ -237,7 +237,8 @@ button.ghost.on { background: var(--soft); }
 .history-item.selected { background: var(--soft); color: var(--accent); }
 .version-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 24px; }
 .version-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.version-bar .segmented button { height: 26px; font-size: 12px; padding: 0 10px; }
+.version-bar .segmented { flex: none; }
+.version-bar .segmented button { height: 26px; font-size: 12px; padding: 0 10px; white-space: nowrap; }
 .version-note { margin: 0; }
 .legend { padding: 0 4px; border-radius: 4px; }
 .legend.del { background: #fbe3e1; color: var(--err); text-decoration: line-through; }
@@ -247,3 +248,20 @@ button.ghost.on { background: var(--soft); }
 .diff-line { white-space: pre-wrap; padding: 0 6px; border-radius: 3px; }
 .diff-line.del { background: #fbe3e1; color: var(--err); text-decoration: line-through; }
 .diff-line.add { background: #dff3e6; color: var(--ok); }
+
+/* ---------- v0.3: diário ---------- */
+.diary-nav { display: flex; align-items: center; gap: 6px; padding: 8px 24px 0; }
+.diary-date-wrap { position: relative; }
+.diary-date { height: 30px; border-color: var(--border); font-weight: 600; text-transform: capitalize; }
+.mini-cal { position: absolute; top: 36px; left: 0; z-index: 25; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
+.mini-cal-head { display: flex; align-items: center; justify-content: space-between; }
+.mini-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.mini-cal-week { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0; }
+.mini-cal-day { position: relative; height: 32px; padding: 0; justify-content: center; border: 0; border-radius: 6px; background: transparent; font-size: 13px; }
+.mini-cal-day:hover { background: var(--bg); }
+.mini-cal-day.has::after { content: ''; position: absolute; bottom: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
+.mini-cal-day.today { font-weight: 700; color: var(--accent); }
+.mini-cal-day.current { background: var(--soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+.mini-cal-day.picked { background: var(--brand); color: #fff; }
+.mini-cal-foot { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
+.small-pre { font-size: 13px; line-height: 1.5; min-height: 120px; }
