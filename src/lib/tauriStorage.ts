@@ -1,3 +1,4 @@
+import { toBytes } from './ipcBytes';
 import { invoke } from '@tauri-apps/api/core';
 import { cleanPath, type Entry, type Storage } from './storage';
 
@@ -18,8 +19,7 @@ export class TauriStorage implements Storage {
     return invoke('vault_write', { root: this.root, path: cleanPath(path), content });
   }
   async readBytes(path: string): Promise<Uint8Array> {
-    const buf = await invoke<ArrayBuffer>('vault_read_bytes', { root: this.root, path: cleanPath(path) });
-    return new Uint8Array(buf);
+    return toBytes(await invoke<unknown>('vault_read_bytes', { root: this.root, path: cleanPath(path) }));
   }
   writeBytes(path: string, data: Uint8Array): Promise<void> {
     // Corpo binário direto, sem passar por JSON; a pasta e o caminho vão no cabeçalho.

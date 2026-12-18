@@ -1,3 +1,4 @@
+import { toBytes } from './ipcBytes';
 // Integração com o Windows (bandeja, Print Screen, iniciar com o sistema).
 // As preferências ficam neste computador (localStorage), porque valem por máquina.
 
@@ -66,11 +67,12 @@ export const startCapture = () => invoke<void>('capture_start');
 
 /** A captura recortada: 8 bytes (largura, altura) e depois os pixels RGBA. */
 export async function takeCapture(): Promise<{ width: number; height: number; rgba: Uint8Array }> {
-  const buf = await invoke<ArrayBuffer>('capture_take');
-  const view = new DataView(buf);
+  const b = toBytes(await invoke<unknown>('capture_take'));
+  if (b.byteLength < 8) throw new Error('Captura vazia.');
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);
-  return { width, height, rgba: new Uint8Array(buf, 8) };
+  return { width, height, rgba: b.subarray(8) };
 }
 
 export const IMAGE_FILTER = { name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] };
@@ -84,9 +86,9 @@ export async function pickExternalImage(): Promise<{ bytes: Uint8Array; ext: str
 }
 
 export async function readExternalImage(path: string): Promise<{ bytes: Uint8Array; ext: string }> {
-  const buf = await invoke<ArrayBuffer>('read_external_image', { path });
+  const bytes = toBytes(await invoke<unknown>('read_external_image', { path }));
   const ext = (path.split('.').pop() ?? 'png').toLowerCase();
-  return { bytes: new Uint8Array(buf), ext };
+  return { bytes, ext };
 }
 
 export const quitApp = () => invoke<void>('app_quit');

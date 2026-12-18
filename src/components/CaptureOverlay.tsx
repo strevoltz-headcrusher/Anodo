@@ -1,3 +1,4 @@
+import { toBytes } from '../lib/ipcBytes';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -40,8 +41,8 @@ export function CaptureOverlay({ index }: { index: number }) {
     void (async () => {
       try {
         const i = await invoke<Info>('capture_overlay_info', { index });
-        const buf = await invoke<ArrayBuffer>('capture_overlay_image', { index });
-        const data = new ImageData(new Uint8ClampedArray(buf), i.width, i.height);
+        const px = toBytes(await invoke<unknown>('capture_overlay_image', { index }));
+        const data = new ImageData(new Uint8ClampedArray(px), i.width, i.height);
         bitmap.current = await createImageBitmap(data);
         setInfo(i);
       } catch (e) {
