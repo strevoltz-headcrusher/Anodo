@@ -14,6 +14,12 @@ import {
   shapeAt,
   textHeight,
   textPadding,
+  textFont,
+  textPad,
+  fitFont,
+  measurer,
+  MIN_FONT,
+  MAX_FONT,
   unit,
   FONT_FAMILY,
   type AnnotationDoc,
@@ -354,7 +360,9 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
     } else if (g.kind === 'resize') {
       let next = resizeShape(g.start, g.handle, x, y, u);
       if (next.kind === 'texto') {
+        // A letra acompanha o tamanho da caixa.
         const ctx = canvasRef.current!.getContext('2d')!;
+        next = { ...next, font: fitFont(measurer(ctx), next, u) };
         next = { ...next, h: Math.max(next.h, textHeight(ctx, next, u)) };
       }
       replace(next);
@@ -472,10 +480,25 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
     if (sel) {
       if (sel.kind === 'texto') {
         const ctx = canvasRef.current!.getContext('2d')!;
-        const next = { ...sel, size: s };
-        applyToSelected({ size: s, h: Math.max(sel.h, textHeight(ctx, next, u)) } as Partial<Shape>);
+        const next = { ...sel, size: s, font: undefined };
+        applyToSelected({ size: s, font: undefined, h: Math.max(sel.h, textHeight(ctx, next, u)) } as Partial<Shape>);
       } else applyToSelected({ size: s });
     }
+  };
+  /** A− / A+: muda só a letra do balão; a caixa cresce ou encolhe na altura para caber. */
+  const textTarget = textShape ?? (sel?.kind === 'texto' ? sel : undefined);
+  const stepFont = (dir: 1 | -1) => {
+    const t = textTarget;
+    if (!t) return;
+    const ctx = canvasRef.current!.getContext('2d')!;
+    const cur = textFont(t, u);
+    const font = Math.min(MAX_FONT * u, Math.max(MIN_FONT * u, Math.round(cur * (dir > 0 ? 1.15 : 1 / 1.15) * 10) / 10));
+    const next = { ...t, font };
+    const need = textHeight(ctx, next, u);
+    const h = dir > 0 ? Math.max(t.h, need) : need;
+    const d = { ...live.current, shapes: live.current.shapes.map((o) => (o.id === t.id ? { ...next, h } : o)) };
+    commit(d);
+    if (textShape) window.setTimeout(() => textRef.current?.focus(), 0);
   };
   const deleteSelected = () => {
     if (!sel) return;
@@ -534,8 +557,14 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
         e.preventDefault();
         return;
       }
-      if (typing) return;
       const ctrl = e.ctrlKey || e.metaKey;
+      // Ctrl + / Ctrl − mudam a letra do balão, inclusive enquanto digita nele.
+      if (ctrl && textTarget && (e.key === '+' || e.key === '=' || e.key === '-')) {
+        e.preventDefault();
+        stepFont(e.key === '-' ? -1 : 1);
+        return;
+      }
+      if (typing) return;
       if (ctrl && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
@@ -567,8 +596,8 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
   if (textShape) {
     const v = view.current;
     const r = normRect(textShape);
-    const fs = fontSize(textShape.size, u) * v.s;
-    const pad = textPadding(textShape.size, u) * v.s;
+    const fs = textFont(textShape, u) * v.s;
+    const pad = textPad(textShape, u) * v.s;
     textBox = (
       <textarea
         ref={textRef}
@@ -637,6 +666,16 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
             />
             Balão com fundo
           </label>
+        )}
+        {(tool === 'texto' || sel?.kind === 'texto') && (
+          <span className="annot-font" role="group" aria-label="Tamanho da letra">
+            <button className="annot-tool" title="Diminuir a letra (Ctrl+-)" aria-label="Diminuir a letra" disabled={!textTarget} onMouseDown={(e) => e.preventDefault()} onClick={() => stepFont(-1)}>
+              A−
+            </button>
+            <button className="annot-tool" title="Aumentar a letra (Ctrl++)" aria-label="Aumentar a letra" disabled={!textTarget} onMouseDown={(e) => e.preventDefault()} onClick={() => stepFont(1)}>
+              A+
+            </button>
+          </span>
         )}
         <span className="annot-sep" />
         <button className="annot-tool" title="Desfazer (Ctrl+Z)" aria-label="Desfazer" disabled={!past.length} onClick={undo}>

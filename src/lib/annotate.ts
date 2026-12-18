@@ -17,7 +17,7 @@ export type Shape =
   | (Base & { kind: 'retangulo' | 'elipse' | 'desfocar'; x: number; y: number; w: number; h: number })
   | (Base & { kind: 'linha' | 'seta'; x1: number; y1: number; x2: number; y2: number })
   | (Base & { kind: 'caneta' | 'marcatexto'; points: [number, number][] })
-  | (Base & { kind: 'texto'; x: number; y: number; w: number; h: number; text: string; fill: boolean })
+  | (Base & { kind: 'texto'; x: number; y: number; w: number; h: number; text: string; fill: boolean; font?: number })
   | (Base & { kind: 'passo'; x: number; y: number });
 
 export interface Rect {
@@ -175,8 +175,8 @@ export function resizeShape(start: Shape, h: Handle, x: number, y: number, u: nu
     const sy = b.h ? r.h / b.h : 1;
     return { ...start, points: start.points.map(([px, py]) => [r.x + (px - b.x) * sx, r.y + (py - b.y) * sy] as [number, number]) };
   }
-  const min = start.kind === 'texto' ? fontSize(start.size, u) * 2 : 4;
-  return { ...start, x: r.x, y: r.y, w: Math.max(min, r.w), h: Math.max(start.kind === 'texto' ? fontSize(start.size, u) * 1.6 : 4, r.h) } as Shape;
+  if (start.kind === 'texto') return { ...start, x: r.x, y: r.y, w: Math.max(24 * u, r.w), h: Math.max(18 * u, r.h) };
+  return { ...start, x: r.x, y: r.y, w: Math.max(4, r.w), h: Math.max(4, r.h) } as Shape;
 }
 
 /** Com Shift: retângulo vira quadrado, elipse vira círculo, linha anda de 45 em 45 graus. */
@@ -339,10 +339,49 @@ function drawShape(ctx: CanvasRenderingContext2D, s: Shape, img: CanvasImageSour
 
 export const textPadding = (size: Thickness, u: number) => fontSize(size, u) * 0.45;
 
+type TextShape = Extract<Shape, { kind: 'texto' }>;
+
+/** Tamanho da letra do balão: o que a pessoa ajustou ou o padrão da espessura. */
+export const textFont = (s: TextShape, u: number) => s.font ?? fontSize(s.size, u);
+export const textPad = (s: TextShape, u: number) => textFont(s, u) * 0.45;
+export const MIN_FONT = 9;
+export const MAX_FONT = 260;
+
+/** Maior letra que cabe na caixa (largura e altura) sem quebrar palavra no meio. */
+export function fitFont(measure: (text: string, font: number) => number, s: TextShape, u: number): number {
+  const r = normRect(s);
+  const words = (s.text || ' ').split(/\s+/).filter(Boolean);
+  const fits = (f: number) => {
+    const pad = f * 0.45;
+    const inner = r.w - pad * 2;
+    if (inner <= 0) return false;
+    if (words.some((w) => measure(w, f) > inner)) return false;
+    const lines = wrapText((t) => measure(t, f), s.text || ' ', inner).length;
+    return lines * f * 1.25 + pad * 2 <= r.h + 0.5;
+  };
+  let lo = MIN_FONT * u;
+  let hi = MAX_FONT * u;
+  if (!fits(lo)) return lo;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  return Math.floor(lo * 10) / 10;
+}
+
+/** Mede texto com a fonte do balão. */
+export function measurer(ctx: CanvasRenderingContext2D) {
+  return (text: string, font: number) => {
+    ctx.font = `600 ${font}px ${FONT_FAMILY}`;
+    return ctx.measureText(text).width;
+  };
+}
+
 function drawText(ctx: CanvasRenderingContext2D, s: Extract<Shape, { kind: 'texto' }>, u: number, hideText: boolean) {
   const r = normRect(s);
-  const fs = fontSize(s.size, u);
-  const pad = textPadding(s.size, u);
+  const fs = textFont(s, u);
+  const pad = textPad(s, u);
   if (s.fill) {
     ctx.beginPath();
     ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(12 * u, r.h / 3));
@@ -369,8 +408,8 @@ function drawText(ctx: CanvasRenderingContext2D, s: Extract<Shape, { kind: 'text
 
 /** Altura que o texto precisa dentro da largura da caixa. */
 export function textHeight(ctx: CanvasRenderingContext2D, s: Extract<Shape, { kind: 'texto' }>, u: number): number {
-  const fs = fontSize(s.size, u);
-  const pad = textPadding(s.size, u);
+  const fs = textFont(s, u);
+  const pad = textPad(s, u);
   ctx.save();
   ctx.font = `600 ${fs}px ${FONT_FAMILY}`;
   const lines = wrapText((t) => ctx.measureText(t).width, s.text || ' ', Math.max(10, Math.abs(s.w) - pad * 2));

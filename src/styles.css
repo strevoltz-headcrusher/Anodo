@@ -378,3 +378,4 @@ button.danger-outline:hover { background: rgba(200, 40, 40, 0.08); }
 .annot-bar .spacer { display: none; }
 .annot-hint { flex: 1 1 0; text-align: right; }
 @media (max-width: 1100px) { .annot-hint { display: none; } .annot-bar { flex-wrap: wrap; } }
+.annot-font { display: inline-flex; gap: 4px; } .annotator .annot-font .annot-tool { font-size: 13px; font-weight: 700; }

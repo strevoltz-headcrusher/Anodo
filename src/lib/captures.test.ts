@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constrain, resizeShape, shapeAt, stepNumbers, wrapText, type Shape } from './annotate';
+import { MAX_FONT, MIN_FONT, constrain, fitFont, resizeShape, shapeAt, stepNumbers, wrapText, type Shape } from './annotate';
 import {
   freeCaptureBase,
   imageMarkdown,
@@ -28,13 +28,13 @@ describe('desenhos', () => {
     expect(constrain('retangulo', 10, 10, 50, 30)).toEqual([50, 50]);
   });
 
-  it('balão de texto aumenta e diminui pelas alças, sem ficar menor que uma linha', () => {
+  it('balão de texto aumenta e diminui pelas alças, sem sumir', () => {
     const t: Shape = { ...base, kind: 'texto', x: 10, y: 10, w: 200, h: 60, text: 'oi', fill: true };
     const big = resizeShape(t, 'se', 400, 200, 1) as Extract<Shape, { kind: 'texto' }>;
     expect([big.w, big.h]).toEqual([390, 190]);
     const tiny = resizeShape(t, 'se', 12, 12, 1) as Extract<Shape, { kind: 'texto' }>;
-    expect(tiny.w).toBeGreaterThan(30);
-    expect(tiny.h).toBeGreaterThan(30);
+    expect(tiny.w).toBeGreaterThanOrEqual(24);
+    expect(tiny.h).toBeGreaterThanOrEqual(18);
   });
 
   it('acha o desenho de cima ao clicar', () => {
@@ -145,5 +145,23 @@ describe('galeria', () => {
     await restoreFromTrash(s, trash[0]);
     expect(await s.exists('Anexos/2026/12/2026-12-18_110412.original.png')).toBe(true);
     expect(await s.exists('Anexos/2026/12/2026-12-18_110412.anodo.json')).toBe(true);
+  });
+});
+
+describe('letra do balão', () => {
+  const measure = (t: string, f: number) => t.length * f * 0.6;
+  const balao = (w: number, h: number): Extract<Shape, { kind: 'texto' }> => ({ ...base, kind: 'texto', x: 0, y: 0, w, h, text: 'Comunicação', fill: true });
+
+  it('acompanha o tamanho da caixa: caixa menor, letra menor', () => {
+    const grande = fitFont(measure, balao(400, 80), 1);
+    const pequena = fitFont(measure, balao(150, 40), 1);
+    expect(pequena).toBeLessThan(grande);
+    // A palavra inteira cabe na largura (não quebra "Comunic/ação").
+    expect(measure('Comunicação', pequena) + pequena * 0.9).toBeLessThanOrEqual(150);
+  });
+
+  it('não passa dos limites', () => {
+    expect(fitFont(measure, balao(5, 5), 1)).toBe(MIN_FONT);
+    expect(fitFont(measure, balao(100000, 100000), 1)).toBeLessThanOrEqual(MAX_FONT);
   });
 });
