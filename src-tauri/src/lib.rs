@@ -2,7 +2,14 @@
 //! pasta de notas. Toda a regra do app mora no frontend (src/), para que a
 //! versão web reaproveite o mesmo código.
 
+mod capture;
+
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -155,21 +162,18 @@ fn vault_write_bytes(request: tauri::ipc::Request<'_>) -> CmdResult<()> {
     write_atomic(&resolve(&root, &path)?, bytes)
 }
 
-/// Copia um arquivo de fora da pasta (ex.: foto escolhida no PC) para dentro dela, sem sobrescrever.
+/// Lê uma imagem de fora da pasta de notas (foto escolhida no PC ou arrastada para o app).
 #[tauri::command]
-fn vault_copy_in(root: String, source: String, dest: String) -> CmdResult<()> {
-    let src = PathBuf::from(&source);
-    if !src.is_file() {
-        return Err(format!("Arquivo não encontrado: {source}"));
+fn read_external_image(path: String) -> CmdResult<tauri::ipc::Response> {
+    let p = PathBuf::from(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
+        return Err("Escolha uma imagem (PNG, JPG, WEBP, GIF ou BMP).".into());
     }
-    let target = resolve(&root, &dest)?;
-    if target.exists() {
-        return Err(format!("Já existe: {dest}"));
+    if !p.is_file() {
+        return Err(format!("Arquivo não encontrado: {path}"));
     }
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(err)?;
-    }
-    fs::copy(src, target).map(|_| ()).map_err(err)
+    Ok(tauri::ipc::Response::new(fs::read(p).map_err(err)?))
 }
 
 fn percent_decode(s: &str) -> CmdResult<String> {
@@ -309,24 +313,152 @@ fn cp1252(b: u8) -> char {
     }
 }
 
+// ---------- Bandeja, fechar no X, Print Screen ----------
+
+/// Fechar no X manda para a bandeja (o Ânodo continua rodando para o Print Screen).
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+const PRINT_SCREEN: &str = "PrintScreen";
+/// Argumento usado quando o Windows abre o Ânodo junto com o sistema.
+const START_MINIMIZED: &str = "--minimizado";
+
+#[tauri::command]
+fn set_close_to_tray(enabled: bool) {
+    CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
+}
+
+/// Liga ou desliga o Print Screen. Devolve se a tecla ficou com o Ânodo
+/// (o Windows 11 pode estar segurando a tecla para a Ferramenta de Captura).
+#[tauri::command]
+fn printscreen_set(app: AppHandle, enabled: bool) -> CmdResult<bool> {
+    let gs = app.global_shortcut();
+    if gs.is_registered(PRINT_SCREEN) {
+        if enabled {
+            return Ok(true);
+        }
+        gs.unregister(PRINT_SCREEN).map_err(err)?;
+        return Ok(false);
+    }
+    if !enabled {
+        return Ok(false);
+    }
+    Ok(gs
+        .on_shortcut(PRINT_SCREEN, |app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                capture::start(app);
+            }
+        })
+        .is_ok())
+}
+
+/// Abre a tela do Windows onde se desliga "Usar a tecla Print Screen para abrir a captura de tela".
+#[tauri::command]
+fn open_windows_printscreen_settings() -> CmdResult<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer").arg("ms-settings:easeofaccess-keyboard").spawn().map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Sair de verdade (menu da bandeja), depois que a interface guardou tudo.
+#[tauri::command]
+fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "abrir", "Abrir o Ânodo", true, None::<&str>)?;
+    let shot = MenuItem::with_id(app, "capturar", "Capturar tela", true, None::<&str>)?;
+    let image = MenuItem::with_id(app, "abrir-imagem", "Abrir imagem para anotar…", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "sair", "Sair", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &shot, &image, &sep, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("anodo")
+        .tooltip("Ânodo (Print Screen captura a tela)")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "abrir" => capture::show_main(app),
+            "capturar" => capture::start(app),
+            "abrir-imagem" => {
+                capture::show_main(app);
+                let _ = app.emit_to("main", "bandeja-abrir-imagem", ());
+            }
+            "sair" => {
+                // A interface grava o que estiver pendente e chama app_quit; se não responder, sai assim mesmo.
+                let _ = app.emit_to("main", "sair-pedido", ());
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    app.exit(0);
+                });
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                capture::show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Abrir o Ânodo de novo (menu Iniciar) só traz a janela que já está na bandeja.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| capture::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![START_MINIMIZED])))
+        .manage(capture::SharedCapture::default())
+        .setup(|app| {
+            build_tray(app)?;
+            // Print Screen ligado por padrão; a interface desliga se a pessoa preferir.
+            let _ = printscreen_set(app.handle().clone(), true);
+            let minimized = std::env::args().any(|a| a == START_MINIMIZED);
+            if !minimized {
+                capture::show_main(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && CLOSE_TO_TRAY.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.emit_to("main", "janela-escondida", ());
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             vault_list,
             vault_list_under,
             vault_read,
             vault_read_bytes,
             vault_write_bytes,
-            vault_copy_in,
+            read_external_image,
             vault_write,
             vault_mkdir,
             vault_rename,
             vault_exists,
             vault_remove,
-            vault_import
+            vault_import,
+            set_close_to_tray,
+            printscreen_set,
+            open_windows_printscreen_settings,
+            app_quit,
+            capture::capture_start,
+            capture::capture_overlay_info,
+            capture::capture_overlay_image,
+            capture::capture_overlay_ready,
+            capture::capture_finish,
+            capture::capture_cancel,
+            capture::capture_take
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Ânodo");
@@ -404,15 +536,15 @@ mod tests {
     }
 
     #[test]
-    fn copia_arquivo_de_fora_sem_sobrescrever() {
-        let (_d, r) = root();
+    fn so_le_imagens_de_fora() {
         let src = tempfile::tempdir().unwrap();
-        let foto = src.path().join("foto.jpg");
+        let foto = src.path().join("foto.JPG");
         fs::write(&foto, [1u8, 2, 3]).unwrap();
-        let s = foto.to_string_lossy().into_owned();
-        vault_copy_in(r.clone(), s.clone(), "Anexos/2026/12/x.original.jpg".into()).unwrap();
-        assert!(vault_copy_in(r.clone(), s, "Anexos/2026/12/x.original.jpg".into()).is_err());
-        assert_eq!(fs::read(resolve(&r, "Anexos/2026/12/x.original.jpg").unwrap()).unwrap(), vec![1, 2, 3]);
+        assert!(read_external_image(foto.to_string_lossy().into_owned()).is_ok());
+        let txt = src.path().join("senhas.txt");
+        fs::write(&txt, "x").unwrap();
+        assert!(read_external_image(txt.to_string_lossy().into_owned()).is_err());
+        assert!(read_external_image(src.path().join("nao.png").to_string_lossy().into_owned()).is_err());
     }
 
     #[test]

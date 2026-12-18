@@ -30,6 +30,9 @@ export interface TreeNode {
 }
 
 /** Monta a árvore de pastas e notas, sem a pasta interna e sem arquivos que não são notas. */
+/** Pastas de imagens: aparecem na Galeria, não na árvore de notas. */
+const TREE_HIDDEN = ['Anexos', 'Entrada do celular'];
+
 export function buildTree(entries: Entry[]): TreeNode {
   const root: TreeNode = { name: '', path: '', kind: 'dir', modified: 0, children: [] };
   const dirs = new Map<string, TreeNode>([['', root]]);
@@ -45,7 +48,7 @@ export function buildTree(entries: Entry[]): TreeNode {
   };
 
   for (const e of entries) {
-    if (isHidden(e.path)) continue;
+    if (isHidden(e.path) || TREE_HIDDEN.includes(e.path.split('/')[0])) continue;
     if (e.kind === 'dir') ensureDir(e.path);
     else if (isNote(e.path)) {
       ensureDir(dirname(e.path)).children.push({

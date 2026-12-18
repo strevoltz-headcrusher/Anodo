@@ -12,7 +12,7 @@ const ITEMS: { id: View; label: string; icon: ComponentType; soon?: string }[] =
   { id: 'assinaturas', label: 'Assinaturas', icon: Icon.assinaturas },
   { id: 'agenda', label: 'Agenda', icon: Icon.agenda, soon: 'fase 5' },
   { id: 'artefatos', label: 'Artefatos', icon: Icon.artefatos, soon: 'fase 4' },
-  { id: 'capturas', label: 'Capturas', icon: Icon.capturas, soon: 'fase 2' },
+  { id: 'capturas', label: 'Galeria', icon: Icon.capturas },
   { id: 'cofre', label: 'Cofre', icon: Icon.cofre, soon: 'fase 6' },
 ];
 
@@ -24,9 +24,11 @@ interface Props {
   onSearch: () => void;
   folder: string;
   synced: boolean;
+  /** Fotos esperando na Entrada do celular (contador discreto). */
+  phoneCount?: number;
 }
 
-export function Sidebar({ theme, view, onView, onNewNote, onSearch, folder, synced }: Props) {
+export function Sidebar({ theme, view, onView, onNewNote, onSearch, folder, synced, phoneCount = 0 }: Props) {
   const navClass = (v: View) => `nav-item${view === v ? ' active' : ''}`;
   return (
     <nav className="sidebar" aria-label="Menu principal">
@@ -52,6 +54,11 @@ export function Sidebar({ theme, view, onView, onNewNote, onSearch, folder, sync
             <it.icon />
             <span>{it.label}</span>
             {it.soon && <span className="soon">{it.soon}</span>}
+            {it.id === 'capturas' && phoneCount > 0 && (
+              <span className="nav-count" title={`${phoneCount} foto(s) na Entrada do celular`}>
+                {phoneCount}
+              </span>
+            )}
           </button>
         ))}
       </div>

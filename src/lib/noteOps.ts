@@ -101,7 +101,14 @@ function parseBucket(name: string): { at: Date; kind: 'file' | 'dir'; depth: num
   return { at: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]), kind: m[8] === 'p' ? 'dir' : 'file', depth: +m[9] };
 }
 
-export async function moveToTrash(storage: Storage, path: string, now = new Date()): Promise<string> {
+/** Arquivos que acompanham uma imagem anotada (original e edição). */
+const isCompanion = (p: string) => /\.(anodo\.json|original\.[a-z0-9]+)$/i.test(p);
+
+/**
+ * Manda para a Lixeira. `companions` vão no mesmo balde e voltam juntos ao restaurar
+ * (ex.: o original e o arquivo de edição de uma captura).
+ */
+export async function moveToTrash(storage: Storage, path: string, now = new Date(), companions: string[] = []): Promise<string> {
   const own = path === APP_DIR || path.startsWith(APP_DIR + '/');
   if (own && !/^\.anodo\/(modelos|assinaturas)\/[^/]+$/.test(path)) throw new Error('Esta pasta é do próprio Ânodo.');
   const kind = (await storage.list()).some((e) => e.path === path && e.kind === 'dir') ? 'p' : 'n';
@@ -113,6 +120,7 @@ export async function moveToTrash(storage: Storage, path: string, now = new Date
   if (kind === 'n') await saveFileVersion(storage, path, now).catch(() => null);
   await storage.rename(path, target);
   await moveHistoryTo(storage, path, `${bucket}/${TRASH_HISTORY}/${path}`);
+  for (const c of companions) if (c !== path && (await storage.exists(c))) await storage.rename(c, `${bucket}/${c}`);
   return target;
 }
 
@@ -132,11 +140,14 @@ export function listTrash(entries: Entry[]): TrashItem[] {
     const i = rest.indexOf('/');
     if (i < 0) continue;
     const name = rest.slice(0, i);
-    if (seen.has(name) || rest.slice(i + 1).split('/')[0] === TRASH_HISTORY) continue;
+    if (rest.slice(i + 1).split('/')[0] === TRASH_HISTORY) continue;
     const info = parseBucket(name);
     const parts = rest.slice(i + 1).split('/');
     if (!info || parts.length < info.depth) continue;
-    seen.set(name, { bucket: TRASH_PREFIX + name, originalPath: parts.slice(0, info.depth).join('/'), kind: info.kind, deletedAt: info.at });
+    const originalPath = parts.slice(0, info.depth).join('/');
+    const cur = seen.get(name);
+    if (cur && !(isCompanion(cur.originalPath) && !isCompanion(originalPath))) continue;
+    seen.set(name, { bucket: TRASH_PREFIX + name, originalPath, kind: info.kind, deletedAt: info.at });
   }
   return [...seen.values()].sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime());
 }
@@ -155,6 +166,12 @@ export async function restoreFromTrash(storage: Storage, item: TrashItem): Promi
         if (e.kind === 'file' && !(await storage.exists(dest))) await storage.rename(e.path, dest);
       }
     } else await storage.rename(hist, historyDir(target));
+  }
+  // O que foi junto (original e edição de uma imagem) volta para o mesmo lugar.
+  for (const e of await storage.listUnder(item.bucket)) {
+    const rel = e.path.slice(item.bucket.length + 1);
+    if (e.kind !== 'file' || rel.split('/')[0] === TRASH_HISTORY) continue;
+    if (!(await storage.exists(rel))) await storage.rename(e.path, rel);
   }
   await storage.remove(item.bucket);
   return target;

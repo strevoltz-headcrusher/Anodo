@@ -6,6 +6,11 @@ import { themeCssVars, type Theme } from './lib/theme';
 import { useVault } from './lib/useVault';
 import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf } from './lib/vault';
 import { ensureDiary } from './lib/diary';
+import { PHONE_DIR, extOf, isImagePath, listPhoneInbox } from './lib/captures';
+import { activeNote, pasteImageHandler } from './lib/bus';
+import { applyDesktopPrefs, pickExternalImage, quitApp, readExternalImage, startCapture, takeCapture } from './lib/desktop';
+import { useCaptureCenter } from './components/CaptureCenter';
+import { GalleryView } from './components/GalleryView';
 import { AppearanceView } from './components/AppearanceView';
 import { NotesView } from './components/NotesView';
 import { SearchPalette } from './components/SearchPalette';
@@ -77,6 +82,37 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     window.setTimeout(() => setToast((t) => (t === msg ? null : t)), ms);
   }, []);
 
+  // ----- Captura e imagens -----
+  const capture = useCaptureCenter({ vault, notify });
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+  const phoneCount = useMemo(() => listPhoneInbox(vault.entries).length, [vault.entries]);
+
+  const doCapture = useCallback(() => {
+    window.dispatchEvent(new Event('anodo:guardar'));
+    startCapture().catch((e) => notify(`Não foi possível capturar: ${String(e)}`, 6000));
+  }, [notify]);
+
+  const openImageFile = useCallback(async () => {
+    try {
+      if (desktop) {
+        const r = await pickExternalImage();
+        if (r) await captureRef.current.openBytes(r.bytes, r.ext);
+        return;
+      }
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = async () => {
+        const f = input.files?.[0];
+        if (f) await captureRef.current.openBytes(new Uint8Array(await f.arrayBuffer()), extOf(f.name) || 'png');
+      };
+      input.click();
+    } catch (e) {
+      notify(`Não foi possível abrir a imagem: ${String(e)}`, 6000);
+    }
+  }, [desktop, notify]);
+
   const open = useCallback((path: string | null) => {
     setOpenPath(path);
     setView('notas');
@@ -128,6 +164,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     // A nota do dia nasce sozinha mesmo quando o app abre em outra tela.
     void ensureDiary(storage).then(() => vault.refresh());
     if (vault.theme.openOnStart === 'modelos') setView('modelos');
+    else if (vault.theme.openOnStart === 'galeria') setView('capturas');
     else if (vault.theme.openOnStart === 'ultima' && last && vault.entries.some((e) => e.path === last)) open(last);
   }, [vault.loading, vault.theme.openOnStart, vault.entries, open, openDiary, storage, vault]);
 
@@ -192,6 +229,74 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     };
   }, [desktop, notify]);
 
+  // Windows: preferências da bandeja/Print Screen e avisos vindos do lado nativo.
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    const offs: (() => void)[] = [];
+    void (async () => {
+      const { printScreenOk } = await applyDesktopPrefs();
+      if (!printScreenOk) notify('O Windows está segurando a tecla Print Screen. Veja Aparência e configurações > Captura e Windows.', 9000);
+      const { listen } = await import('@tauri-apps/api/event');
+      const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+      const add = (off: () => void) => (alive ? offs.push(off) : off());
+      add(
+        await listen('captura-pronta', async () => {
+          try {
+            const c = await takeCapture();
+            await captureRef.current.openRgba(c.width, c.height, c.rgba);
+          } catch (e) {
+            notify(`Não foi possível abrir a captura: ${String(e)}`, 6000);
+          }
+        }),
+      );
+      add(await listen<string>('captura-erro', (e) => notify(`A captura falhou: ${e.payload}`, 8000)));
+      add(await listen('bandeja-abrir-imagem', () => void openImageFile()));
+      add(await listen('janela-escondida', () => window.dispatchEvent(new Event('anodo:guardar'))));
+      add(
+        await listen('sair-pedido', () => {
+          window.dispatchEvent(new Event('anodo:guardar'));
+          window.setTimeout(() => void quitApp(), 700);
+        }),
+      );
+      // Arquivo de imagem arrastado para o Ânodo: dentro do texto da nota entra na nota; fora, abre o editor.
+      add(
+        await getCurrentWebview().onDragDropEvent(async (ev) => {
+          if (ev.payload.type !== 'drop') return;
+          const img = ev.payload.paths.find(isImagePath);
+          if (!img) return;
+          try {
+            const { bytes, ext } = await readExternalImage(img);
+            const ratio = window.devicePixelRatio || 1;
+            const el = document.elementFromPoint(ev.payload.position.x / ratio, ev.payload.position.y / ratio);
+            const note = activeNote.current;
+            if (el?.closest('.ProseMirror') && note && pasteImageHandler.current && !captureRef.current.annotating) {
+              const r = await pasteImageHandler.current(new Blob([bytes as BlobPart]), ext);
+              if (r) note.insertImage(r.png, r.alt);
+            } else await captureRef.current.openBytes(bytes, ext);
+          } catch (e) {
+            notify(`Não foi possível abrir a imagem: ${String(e)}`, 6000);
+          }
+        }),
+      );
+      // Pasta discreta onde o celular deixa fotos (aparece só na Galeria).
+      if (!(await storage.exists(PHONE_DIR))) await storage.mkdir(PHONE_DIR).catch(() => undefined);
+    })().catch((e) => notify(`Integração com o Windows incompleta: ${String(e)}`, 8000));
+    return () => {
+      alive = false;
+      offs.forEach((off) => off());
+    };
+  }, [desktop, notify, openImageFile, storage]);
+
+  const goToNote = useCallback(
+    async (png: string) => {
+      const n = await captureRef.current.noteOf(png);
+      if (n) open(n);
+      else notify('Esta imagem não está em nenhuma nota.');
+    },
+    [open, notify],
+  );
+
   const prefersDark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   const cssVars = themeCssVars(theme, prefersDark) as React.CSSProperties;
 
@@ -211,6 +316,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
         onSearch={() => setSearching(true)}
         folder={desktop ? root : 'Notas de exemplo (navegador)'}
         synced={desktop}
+        phoneCount={phoneCount}
       />
       <main className="main">
         {vault.error && <div className="error-box">Problema ao ler a pasta de notas: {vault.error}</div>}
@@ -225,6 +331,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             onImport={() => void importOld()}
             onOpenDiary={() => void openDiary()}
             canImport={desktop}
+            onCapture={desktop ? doCapture : undefined}
           />
         )}
         {view === 'modelos' && <TemplatesView vault={vault} onOpenNote={open} notify={notify} />}
@@ -243,8 +350,21 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             storage={storage}
           />
         )}
-        {(view === 'agenda' || view === 'artefatos' || view === 'capturas' || view === 'cofre') && <ComingSoon view={view} />}
+        {view === 'capturas' && (
+          <GalleryView
+            vault={vault}
+            desktop={desktop}
+            onCapture={doCapture}
+            onOpenImage={() => void openImageFile()}
+            onEdit={(png) => void capture.openExisting(png)}
+            onGoToNote={(png) => void goToNote(png)}
+            onPhoneAnnotate={(p) => void capture.openPhone(p)}
+            onPhoneToDiary={(p) => void capture.phoneToDiary(p)}
+          />
+        )}
+        {(view === 'agenda' || view === 'artefatos' || view === 'cofre') && <ComingSoon view={view} />}
       </main>
+      {capture.ui}
       {searching && <SearchPalette search={vault.search} onOpen={open} onClose={() => setSearching(false)} />}
       {toast && (
         <div className="toast" role="status">
@@ -256,7 +376,6 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
 }
 
 const SOON: Record<string, { title: string; phase: string; text: string }> = {
-  capturas: { title: 'Captura e anotação', phase: 'Fase 2', text: 'Print Screen abre a captura; marque com círculos, setas e texto e salve na nota do dia.' },
   artefatos: { title: 'Artefatos', phase: 'Fase 4', text: 'Biblioteca de PDFs, planilhas e diagramas, e cartões de comando com o kit Nokia.' },
   agenda: { title: 'Agenda', phase: 'Fase 5', text: 'Google Agenda integrado, com eventos ligados às notas e lembretes no Windows.' },
   cofre: { title: 'Cofre', phase: 'Fase 6', text: 'Logins e senhas criptografados, com senha mestra e Windows Hello.' },

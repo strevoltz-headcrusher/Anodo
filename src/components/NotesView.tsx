@@ -21,7 +21,8 @@ import { DiaryNav } from './DiaryNav';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
 import { HistoryPanel } from './HistoryPanel';
 import { Icon } from './icons';
-import { MarkdownEditor, PlainEditor } from './NoteEditor';
+import { MarkdownEditor, PlainEditor, type EditorApi } from './NoteEditor';
+import { activeNote } from '../lib/bus';
 import { NoteTree } from './NoteTree';
 
 interface Props {
@@ -35,6 +36,8 @@ interface Props {
   onOpenDiary: () => void;
   canImport: boolean;
   notify: (msg: string) => void;
+  /** Botão Capturar na barra da nota (só no app do Windows). */
+  onCapture?: () => void;
 }
 
 type DialogState =
@@ -47,7 +50,7 @@ type DialogState =
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
-export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onImport, onOpenDiary, canImport, notify }: Props) {
+export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onImport, onOpenDiary, canImport, notify, onCapture }: Props) {
   const [content, setContent] = useState<string | null>(null);
   const [rev, setRev] = useState(0); // força recarregar o editor quando o arquivo muda por fora
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     if (p === openPathRef.current) setHistoryKey((k) => k + 1);
   });
   const currentText = useCallback(() => latestText.current, []);
+  const editorApi = useRef<EditorApi | null>(null);
 
   // Carrega a nota escolhida.
   useEffect(() => {
@@ -141,6 +145,30 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     },
     [flush, history, vault, openPath, onOpen, notify],
   );
+
+  // Quem grava nesta nota por fora (ex.: salvar captura) avisa antes e depois.
+  useEffect(() => {
+    if (!openPath || content === null) return;
+    const path = openPath;
+    activeNote.current = {
+      path,
+      flush: async () => {
+        await flush();
+      },
+      reload: async () => {
+        const t = await storage.read(path);
+        latestText.current = t;
+        history.loaded(path, t);
+        vault.updateIndex(path, t);
+        setContent(t);
+        setRev((r) => r + 1);
+      },
+      insertImage: (png, alt) => editorApi.current?.insertImage(png, alt),
+    };
+    return () => {
+      if (activeNote.current?.path === path) activeNote.current = null;
+    };
+  }, [openPath, content === null, flush, storage, history, vault]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEdit = useCallback(
     (text: string) => {
@@ -347,6 +375,11 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
                 >
                   <Icon.clock /> Histórico
                 </button>
+                {onCapture && (
+                  <button className="ghost small" onClick={onCapture} title="Capturar a tela (Print Screen)">
+                    Capturar
+                  </button>
+                )}
                 <button className="ghost small" onClick={() => toggleFavorite(openPath)} aria-pressed={isFav} title="Fixar no topo da árvore">
                   {isFav ? '★ Favorita' : '☆ Fixar'}
                 </button>
@@ -386,7 +419,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
               {isTxt ? (
                 <PlainEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} onConvert={() => void convertToMd()} />
               ) : (
-                <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} />
+                <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} onReady={(api) => (editorApi.current = api)} />
               )}
             </HistoryPanel>
           )}
@@ -504,7 +537,7 @@ function TrashPanel(props: {
             <div className="trash-info">
               <strong>{noteTitle(it.originalPath)}</strong>
               <span className="muted small">
-                {it.kind === 'dir' ? 'Pasta' : 'Nota'} · estava em {dirname(it.originalPath).split('/').join(' / ') || 'raiz'} · excluída em{' '}
+                {it.kind === 'dir' ? 'Pasta' : /\.(png|jpe?g|webp|gif|bmp)$/i.test(it.originalPath) ? 'Imagem' : 'Nota'} · estava em {dirname(it.originalPath).split('/').join(' / ') || 'raiz'} · excluída em{' '}
                 {formatDate(it.deletedAt)} às {formatTime(it.deletedAt)}
               </span>
             </div>

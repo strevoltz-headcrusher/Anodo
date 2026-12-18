@@ -3,6 +3,8 @@ import { fileToDataUrl } from '../lib/clipboard';
 import { DEFAULT_THEME, PRESET_COLORS, type Theme } from '../lib/theme';
 import type { Storage } from '../lib/storage';
 import { DiarySettings } from './DiarySettings';
+import { WindowsSettings } from './WindowsSettings';
+import { isTauri } from '../lib/tauriStorage';
 import defaultLogo from '../assets/logo-am-branco.png';
 
 interface Props {
@@ -94,6 +96,7 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
           </section>
 
           <DiarySettings storage={storage} notify={notify} />
+          {isTauri() && <WindowsSettings notify={notify} />}
         </div>
 
         <div className="col-side">
@@ -114,6 +117,7 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
               <option value="diario">Diário de hoje</option>
               <option value="ultima">Última nota aberta</option>
               <option value="modelos">Modelos</option>
+              <option value="galeria">Galeria</option>
             </select>
           </section>
 

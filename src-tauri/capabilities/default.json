@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Permissões da janela principal do Ânodo",
   "windows": [
-    "main"
+    "main",
+    "recorte-*"
   ],
   "permissions": [
     "core:default",
@@ -13,6 +14,10 @@
     "global-shortcut:allow-is-registered",
     "core:window:allow-show",
     "core:window:allow-set-focus",
-    "core:window:allow-unminimize"
+    "core:window:allow-unminimize",
+    "core:window:allow-hide",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled"
   ]
 }

@@ -10,7 +10,7 @@ export interface Theme {
   mode: 'claro' | 'escuro' | 'auto';
   logoDark: string | null; // data URL, logo para fundo escuro (menu)
   logoLight: string | null; // data URL, logo para fundo claro (assinatura)
-  openOnStart: 'diario' | 'ultima' | 'modelos';
+  openOnStart: 'diario' | 'ultima' | 'modelos' | 'galeria';
 }
 
 export const DEFAULT_THEME: Theme = {
@@ -55,7 +55,7 @@ export function parseTheme(json: string | null): Theme {
     const v = raw[k];
     if (typeof v === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(v)) t[k] = v;
   }
-  if (raw.openOnStart === 'diario' || raw.openOnStart === 'ultima' || raw.openOnStart === 'modelos') {
+  if (raw.openOnStart === 'diario' || raw.openOnStart === 'ultima' || raw.openOnStart === 'modelos' || raw.openOnStart === 'galeria') {
     t.openOnStart = raw.openOnStart;
   }
   return t;

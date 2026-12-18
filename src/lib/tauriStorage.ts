@@ -42,9 +42,6 @@ export class TauriStorage implements Storage {
   importFolder(source: string, dest: string): Promise<number> {
     return invoke<number>('vault_import', { root: this.root, source, dest: cleanPath(dest) });
   }
-  copyIn(source: string, dest: string): Promise<void> {
-    return invoke('vault_copy_in', { root: this.root, source, dest: cleanPath(dest) });
-  }
 }
 
 export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

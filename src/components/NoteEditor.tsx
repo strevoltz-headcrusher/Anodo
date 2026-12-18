@@ -5,9 +5,79 @@ import CodeBlock from '@tiptap/extension-code-block';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
+import Image from '@tiptap/extension-image';
 import { Markdown } from 'tiptap-markdown';
+import type { EditorView } from '@tiptap/pm/view';
 import { copyText } from '../lib/clipboard';
+import { imageUrl, onImageChange, openImageHandler, pasteImageHandler } from '../lib/bus';
+import { extOf, isCapturePng, srcToPath } from '../lib/captures';
 import { Icon } from './icons';
+
+/** Imagem dentro da nota: lida da pasta de notas; duplo clique abre o editor de anotação. */
+function NoteImage({ node, selected }: NodeViewProps) {
+  const src = String(node.attrs.src ?? '');
+  const path = srcToPath(src);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => (path ? onImageChange((p) => p === path && setTick((t) => t + 1)) : undefined), [path]);
+  useEffect(() => {
+    let alive = true;
+    setFailed(false);
+    if (!path) {
+      setUrl(src);
+      return;
+    }
+    imageUrl(path)
+      .then((u) => alive && setUrl(u))
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [path, src, tick]);
+
+  const editable = path !== null && isCapturePng(path);
+  return (
+    <NodeViewWrapper className={`note-image${selected ? ' selected' : ''}`} data-drag-handle>
+      {failed ? (
+        <span className="note-image-missing">Imagem não encontrada: {src}</span>
+      ) : url ? (
+        <img
+          src={url}
+          alt={String(node.attrs.alt ?? '')}
+          draggable={false}
+          title={editable ? 'Duplo clique para editar as anotações' : undefined}
+          onDoubleClick={() => editable && path && openImageHandler.current?.(path)}
+        />
+      ) : (
+        <span className="muted small">Carregando imagem…</span>
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+const NoteImageExt = Image.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(NoteImage);
+  },
+}).configure({ inline: false, allowBase64: false });
+
+/** Imagem colada (Ctrl+V) ou arrastada para dentro da nota: guarda em Anexos e coloca no texto. */
+function handleImageFiles(view: EditorView, files: File[], pos?: number): boolean {
+  const imgs = files.filter((f) => f.type.startsWith('image/'));
+  if (!imgs.length || !pasteImageHandler.current) return false;
+  void (async () => {
+    for (const f of imgs) {
+      const saved = await pasteImageHandler.current?.(f, extOf(f.name) || f.type.split('/')[1] || 'png');
+      if (!saved) continue;
+      const node = view.state.schema.nodes.image.create({ src: `/${saved.png}`, alt: saved.alt });
+      const tr = pos !== undefined ? view.state.tr.insert(Math.min(pos, view.state.doc.content.size), node) : view.state.tr.replaceSelectionWith(node);
+      view.dispatch(tr.scrollIntoView());
+    }
+  })();
+  return true;
+}
 
 /** Bloco de comando (código) com botão Copiar. */
 function CommandBlock({ node }: NodeViewProps) {
@@ -39,10 +109,15 @@ const CommandCodeBlock = CodeBlock.extend({
   },
 });
 
+export interface EditorApi {
+  insertText: (s: string) => void;
+  insertImage: (png: string, alt: string) => void;
+}
+
 interface MdProps {
   initial: string;
   onChange: (markdown: string) => void;
-  onReady?: (api: { insertText: (s: string) => void }) => void;
+  onReady?: (api: EditorApi) => void;
 }
 
 /** Editor visual que lê e grava Markdown. */
@@ -56,11 +131,20 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
       CommandCodeBlock,
       TaskList,
       TaskItem.configure({ nested: true }),
+      NoteImageExt,
       Placeholder.configure({ placeholder: 'Comece a escrever…' }),
       Markdown.configure({ html: false, tightLists: true, linkify: true, breaks: true }),
     ],
     content: initial,
-    editorProps: { attributes: { class: 'prose', spellcheck: 'true', lang: 'pt-BR' } },
+    editorProps: {
+      attributes: { class: 'prose', spellcheck: 'true', lang: 'pt-BR' },
+      handlePaste: (view, event) => handleImageFiles(view, [...(event.clipboardData?.files ?? [])]),
+      handleDrop: (view, event) => {
+        const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
+        const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY });
+        return handleImageFiles(view, files, at?.pos);
+      },
+    },
     onUpdate: ({ editor }) => {
       // tiptap-markdown guarda o serializador em editor.storage.markdown
       const md = (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
@@ -70,7 +154,10 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
 
   useEffect(() => {
     if (editor && onReady) {
-      onReady({ insertText: (s) => editor.chain().focus().insertContent(s).run() });
+      onReady({
+        insertText: (s) => editor.chain().focus().insertContent(s).run(),
+        insertImage: (png, alt) => editor.chain().focus().setImage({ src: `/${png}`, alt }).run(),
+      });
     }
   }, [editor, onReady]);
 

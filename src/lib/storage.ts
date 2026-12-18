@@ -37,8 +37,6 @@ export interface Storage {
   exists(path: string): Promise<boolean>;
   /** Apaga de vez. Só é aceito dentro da Lixeira e do histórico (.anodo/lixeira, .anodo/historico). */
   remove(path: string): Promise<void>;
-  /** Copia um arquivo de fora (ex.: foto escolhida no PC) para dentro da pasta de notas. */
-  copyIn(source: string, dest: string): Promise<void>;
   /** Copia .txt e .md de uma pasta externa para dentro da pasta de notas. Retorna quantos arquivos vieram. */
   importFolder(source: string, dest: string): Promise<number>;
 }
@@ -165,7 +163,4 @@ export class MemoryStorage implements Storage {
     throw new Error('Importar pasta só funciona no app do Windows.');
   }
 
-  async copyIn(): Promise<void> {
-    throw new Error('Abrir arquivos do PC só funciona no app do Windows.');
-  }
 }

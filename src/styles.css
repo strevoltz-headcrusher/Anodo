@@ -290,3 +290,91 @@ button.ghost.on { background: var(--soft); }
 .help-autos { display: flex; flex-direction: column; gap: 6px; }
 .help-auto { display: grid; grid-template-columns: 140px 1fr auto; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .help-try .check-field { align-self: flex-start; }
+
+/* ---------- v0.3: tela de recorte ---------- */
+.cap-root { position: fixed; inset: 0; overflow: hidden; background: #000; user-select: none; }
+.cap-canvas { position: absolute; inset: 0; width: 100vw; height: 100vh; }
+.cap-bar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; background: #0e2340; color: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
+.cap-bar button { height: 34px; border: 0; background: transparent; color: #fff; padding: 0 14px; border-radius: 8px; }
+.cap-bar button.on { background: #fff; color: #0e2340; font-weight: 600; }
+.cap-bar button:hover:not(.on) { background: rgba(255, 255, 255, 0.12); }
+.cap-hint { font-size: 12px; opacity: 0.75; padding: 0 10px; }
+.cap-size { position: absolute; padding: 2px 8px; font: 12px 'Segoe UI', sans-serif; color: #fff; background: rgba(14, 35, 64, 0.9); border-radius: 6px; pointer-events: none; }
+.cap-error { padding: 40px; color: #fff; background: #0e2340; height: 100vh; font: 16px 'Segoe UI', sans-serif; }
+
+/* ---------- 0.3: editor de anotação ---------- */
+button.link { height: auto; padding: 0 4px; border: 0; background: transparent; color: var(--accent); text-decoration: underline; }
+button.danger-outline { color: var(--err); border-color: var(--err); background: transparent; }
+button.danger-outline:hover { background: rgba(200, 40, 40, 0.08); }
+.annotator { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: #1d2330; color: #e9edf4; }
+.annotator button:not(.primary):not(.danger):not(.danger-outline) { background: #2a3242; border-color: #3a4457; color: #e9edf4; }
+.annotator button.ghost { background: transparent !important; border-color: transparent !important; }
+.annotator button:disabled { opacity: 0.4; }
+.annot-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #151a24; border-bottom: 1px solid #2c3445; flex-wrap: wrap; }
+.annot-tools, .annot-colors, .annot-sizes { display: flex; align-items: center; gap: 4px; }
+.annotator .annot-tool { width: 36px; padding: 0; justify-content: center; font-size: 17px; }
+.annotator .annot-tool.on { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff; }
+.annot-sep { width: 1px; height: 26px; background: #3a4457; margin: 0 4px; }
+.annotator .annot-color { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid #3a4457; }
+.annotator .annot-color.on { outline: 2px solid #fff; outline-offset: 2px; }
+.annot-color.other { display: inline-flex; align-items: center; justify-content: center; position: relative; cursor: pointer; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); color: #fff; font-weight: 700; text-shadow: 0 0 2px #000; box-sizing: border-box; }
+.annot-color.other input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.annotator .annot-size { width: 32px; padding: 0; justify-content: center; }
+.annot-size span { display: block; border-radius: 50%; background: currentColor; }
+.annotator .annot-size.on { background: var(--accent) !important; border-color: var(--accent) !important; }
+.annot-fill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.annot-close { font-size: 18px; }
+.annot-crop-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #24304a; font-size: 13px; }
+.annot-stage { flex: 1; position: relative; overflow: hidden; background: repeating-conic-gradient(#232a37 0% 25%, #1d2330 0% 50%) 0 0 / 20px 20px; }
+.annot-stage canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+.annot-text { position: absolute; box-sizing: border-box; resize: none; border: 1px dashed #fff; background: rgba(255, 255, 255, 0.05); outline: none; overflow: hidden; white-space: pre-wrap; }
+.annot-foot { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: #151a24; border-top: 1px solid #2c3445; }
+.annot-foot .muted { color: #9aa6b8; }
+.annot-desc { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.annot-desc input { flex: 1; height: 34px; border: 1px solid #3a4457; border-radius: 8px; padding: 0 10px; background: #222a38; color: #fff; font-size: 14px; }
+.annotator .modal { color: var(--text); }
+.annotator .modal button:not(.primary):not(.danger) { background: var(--surface); border-color: var(--border); color: var(--text); }
+
+/* Imagens dentro da nota */
+.note-image { display: flex; flex-direction: column; align-items: flex-start; margin: 10px 0; }
+.note-image img { max-width: 100%; max-height: 520px; border-radius: 6px; border: 1px solid var(--border); cursor: zoom-in; }
+.note-image.selected img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-image-missing { font-size: 12px; color: var(--warn); border: 1px dashed var(--warn); border-radius: 6px; padding: 6px 10px; }
+.editor-surface img + em, .editor-surface p > em:only-child { color: var(--muted); }
+
+/* Galeria */
+.gallery { overflow-y: auto; padding: 20px 28px 40px; gap: 14px; }
+.gallery-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.gallery-head h1 { margin: 0 0 2px; font-size: 22px; }
+.gallery-head p { margin: 0; }
+.gallery-actions { display: flex; gap: 8px; }
+.gallery-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.gallery-tabs { display: flex; gap: 4px; }
+.gallery-tabs button { border-color: transparent; background: transparent; }
+.gallery-tabs button.on { background: var(--soft); font-weight: 600; }
+.gallery-tabs button.quiet { font-size: 12px; color: var(--muted); }
+.gallery-tabs .count, .nav-count { margin-left: 6px; font-size: 10px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 8px; background: var(--muted); color: #fff; padding: 0 4px; }
+.nav-item .nav-count { margin-left: auto; opacity: 0.8; }
+.gallery-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; background: var(--surface); }
+.gallery-search input { border: 0; outline: 0; height: 34px; background: transparent; color: var(--text); width: 220px; }
+.gallery-day h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 10px 0 8px; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.gallery-item { margin: 0; display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.gallery-thumb { height: 140px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--bg); justify-content: center; }
+.gallery-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb-loading { width: 100%; height: 100%; background: var(--soft); }
+.thumb-missing { font-size: 12px; color: var(--muted); }
+.gallery-item figcaption { display: flex; flex-direction: column; gap: 4px; }
+.gallery-caption { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.phone-hint { margin: 0; }
+.check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; }
+.check-row input { margin-top: 3px; }
+.annot-hint { font-size: 12px; color: #9aa6b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.annot-actions { display: flex; gap: 8px; }
+.annot-bar .spacer { min-width: 8px; }
+.annotator button.primary { background: var(--accent); border-color: var(--accent); }
+.annot-bar { flex-wrap: nowrap; }
+.annot-bar .spacer { display: none; }
+.annot-hint { flex: 1 1 0; text-align: right; }
+@media (max-width: 1100px) { .annot-hint { display: none; } .annot-bar { flex-wrap: wrap; } }
