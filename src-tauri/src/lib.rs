@@ -60,16 +60,25 @@ fn modified_ms(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-#[tauri::command]
-fn vault_list(root: String) -> CmdResult<Vec<Entry>> {
-    let root_path = PathBuf::from(&root);
-    if !root_path.is_dir() {
-        return Err(format!("Pasta não encontrada: {root}"));
-    }
+/// Histórico de versões: fica fora da listagem geral (pode ter milhares de arquivos).
+const HISTORY_DIR: &str = ".anodo/historico";
+/// Só nestas áreas algo pode ser apagado de vez.
+const REMOVABLE: [&str; 2] = [".anodo/lixeira", HISTORY_DIR];
+
+fn walk(root_path: &Path, start: &Path, skip_history: bool) -> Vec<Entry> {
     let mut out = Vec::new();
-    for item in WalkDir::new(&root_path).max_depth(16).follow_links(false) {
+    let history = root_path.join(HISTORY_DIR);
+    let walker = WalkDir::new(start)
+        .max_depth(16)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| !(skip_history && e.path() == history));
+    for item in walker {
         let Ok(item) = item else { continue };
-        let Some(rel) = to_rel(&root_path, item.path()) else { continue };
+        let Some(rel) = to_rel(root_path, item.path()) else { continue };
+        if rel.ends_with(".anodo-tmp") {
+            continue;
+        }
         let Ok(meta) = item.metadata() else { continue };
         let kind = if meta.is_dir() {
             "dir"
@@ -80,7 +89,27 @@ fn vault_list(root: String) -> CmdResult<Vec<Entry>> {
         };
         out.push(Entry { path: rel, kind, modified: modified_ms(&meta) });
     }
-    Ok(out)
+    out
+}
+
+#[tauri::command]
+fn vault_list(root: String) -> CmdResult<Vec<Entry>> {
+    let root_path = PathBuf::from(&root);
+    if !root_path.is_dir() {
+        return Err(format!("Pasta não encontrada: {root}"));
+    }
+    Ok(walk(&root_path, &root_path, true))
+}
+
+/// Tudo dentro de uma subpasta (usado para o histórico de uma nota).
+#[tauri::command]
+fn vault_list_under(root: String, path: String) -> CmdResult<Vec<Entry>> {
+    let dir = resolve(&root, &path)?;
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let root_path = PathBuf::from(&root);
+    Ok(walk(&root_path, &dir, false).into_iter().filter(|e| e.path != path).collect())
 }
 
 #[tauri::command]
@@ -98,7 +127,69 @@ fn vault_read(root: String, path: String) -> CmdResult<String> {
 /// para nunca deixar uma nota pela metade se a energia cair.
 #[tauri::command]
 fn vault_write(root: String, path: String, content: String) -> CmdResult<()> {
-    let p = resolve(&root, &path)?;
+    write_atomic(&resolve(&root, &path)?, content.as_bytes())
+}
+
+/// Imagens e outros arquivos binários: devolve os bytes crus (sem JSON no caminho).
+#[tauri::command]
+fn vault_read_bytes(root: String, path: String) -> CmdResult<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(fs::read(resolve(&root, &path)?).map_err(err)?))
+}
+
+/// Recebe os bytes no corpo da chamada; a pasta e o caminho vêm no cabeçalho.
+#[tauri::command]
+fn vault_write_bytes(request: tauri::ipc::Request<'_>) -> CmdResult<()> {
+    let header = |name: &str| -> CmdResult<String> {
+        let raw = request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("Faltou o cabeçalho {name}"))?;
+        percent_decode(raw)
+    };
+    let root = header("x-anodo-root")?;
+    let path = header("x-anodo-path")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Conteúdo binário esperado.".into());
+    };
+    write_atomic(&resolve(&root, &path)?, bytes)
+}
+
+/// Copia um arquivo de fora da pasta (ex.: foto escolhida no PC) para dentro dela, sem sobrescrever.
+#[tauri::command]
+fn vault_copy_in(root: String, source: String, dest: String) -> CmdResult<()> {
+    let src = PathBuf::from(&source);
+    if !src.is_file() {
+        return Err(format!("Arquivo não encontrado: {source}"));
+    }
+    let target = resolve(&root, &dest)?;
+    if target.exists() {
+        return Err(format!("Já existe: {dest}"));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(err)?;
+    }
+    fs::copy(src, target).map(|_| ()).map_err(err)
+}
+
+fn percent_decode(s: &str) -> CmdResult<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(err)?;
+            out.push(u8::from_str_radix(hex, 16).map_err(err)?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(err)
+}
+
+fn write_atomic(p: &Path, content: &[u8]) -> CmdResult<()> {
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(err)?;
     }
@@ -108,10 +199,10 @@ fn vault_write(root: String, path: String, content: String) -> CmdResult<()> {
     ));
     {
         let mut f = fs::File::create(&tmp).map_err(err)?;
-        f.write_all(content.as_bytes()).map_err(err)?;
+        f.write_all(content).map_err(err)?;
         f.sync_all().map_err(err)?;
     }
-    fs::rename(&tmp, &p).map_err(|e| {
+    fs::rename(&tmp, p).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         err(e)
     })
@@ -140,12 +231,13 @@ fn vault_exists(root: String, path: String) -> CmdResult<bool> {
     Ok(resolve(&root, &path)?.exists())
 }
 
-/// Apaga de vez, mas só dentro da Lixeira do Ânodo. Excluir uma nota é sempre
-/// mover para a Lixeira; daqui nada sai sem passar por lá.
+/// Apaga de vez, mas só dentro da Lixeira do Ânodo (e versões antigas do histórico).
+/// Excluir uma nota é sempre mover para a Lixeira; daqui nada sai sem passar por lá.
 #[tauri::command]
 fn vault_remove(root: String, path: String) -> CmdResult<()> {
     let norm = path.replace('\\', "/");
-    if !norm.starts_with(".anodo/lixeira/") || norm.trim_end_matches('/') == ".anodo/lixeira" {
+    let inside = REMOVABLE.iter().any(|area| norm.starts_with(&format!("{area}/")) && norm.trim_end_matches('/') != *area);
+    if !inside {
         return Err("Só é possível apagar de vez itens da Lixeira.".into());
     }
     let p = resolve(&root, &path)?;
@@ -224,7 +316,11 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             vault_list,
+            vault_list_under,
             vault_read,
+            vault_read_bytes,
+            vault_write_bytes,
+            vault_copy_in,
             vault_write,
             vault_mkdir,
             vault_rename,
@@ -283,6 +379,40 @@ mod tests {
         vault_remove(r.clone(), ".anodo/lixeira/20261210-1000".into()).unwrap();
         assert!(!vault_exists(r.clone(), ".anodo/lixeira/20261210-1000".into()).unwrap());
         assert!(vault_exists(r, "nota.md".into()).unwrap());
+    }
+
+    #[test]
+    fn historico_fica_fora_da_lista_geral_e_pode_ser_limpo() {
+        let (_d, r) = root();
+        vault_write(r.clone(), "nota.md".into(), "x".into()).unwrap();
+        vault_write(r.clone(), ".anodo/historico/nota.md/20261218-110000-000_+1-0.md".into(), "x".into()).unwrap();
+        let list = vault_list(r.clone()).unwrap();
+        assert!(list.iter().any(|e| e.path == ".anodo"));
+        assert!(!list.iter().any(|e| e.path.starts_with(".anodo/historico")));
+        let hist = vault_list_under(r.clone(), ".anodo/historico/nota.md".into()).unwrap();
+        assert_eq!(hist.len(), 1);
+        assert!(vault_list_under(r.clone(), "nao-existe".into()).unwrap().is_empty());
+        assert!(vault_remove(r.clone(), ".anodo/historico".into()).is_err());
+        vault_remove(r.clone(), ".anodo/historico/nota.md/20261218-110000-000_+1-0.md".into()).unwrap();
+        assert!(vault_list_under(r, ".anodo/historico/nota.md".into()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn decodifica_caminho_do_cabecalho() {
+        assert_eq!(percent_decode("Di%C3%A1rio%2F2026").unwrap(), "Diário/2026");
+        assert_eq!(percent_decode("a%2").unwrap(), "a%2");
+    }
+
+    #[test]
+    fn copia_arquivo_de_fora_sem_sobrescrever() {
+        let (_d, r) = root();
+        let src = tempfile::tempdir().unwrap();
+        let foto = src.path().join("foto.jpg");
+        fs::write(&foto, [1u8, 2, 3]).unwrap();
+        let s = foto.to_string_lossy().into_owned();
+        vault_copy_in(r.clone(), s.clone(), "Anexos/2026/12/x.original.jpg".into()).unwrap();
+        assert!(vault_copy_in(r.clone(), s, "Anexos/2026/12/x.original.jpg".into()).is_err());
+        assert_eq!(fs::read(resolve(&r, "Anexos/2026/12/x.original.jpg").unwrap()).unwrap(), vec![1, 2, 3]);
     }
 
     #[test]

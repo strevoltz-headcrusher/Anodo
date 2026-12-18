@@ -220,3 +220,30 @@ button.danger { background: var(--err); border-color: var(--err); color: #fff; f
 .trash-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .tree-row { justify-content: flex-start; }
 .favorites .col-title { padding: 0 8px 4px; }
+
+/* ---------- v0.3: histórico de versões ---------- */
+button.ghost.on { background: var(--soft); }
+.history-layout { flex: 1; min-height: 0; display: flex; }
+.history-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.history-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.history-editor[hidden] { display: none; }
+.history-side { width: 280px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 14px 10px; background: var(--surface); border-left: 1px solid var(--border); overflow-y: auto; }
+.history-help { margin: 0; padding: 0 6px; }
+.history-list { display: flex; flex-direction: column; gap: 10px; }
+.history-group { display: flex; flex-direction: column; gap: 2px; }
+.history-day { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); padding: 4px 8px; }
+.history-item { height: auto; min-height: 34px; border: 0; background: transparent; justify-content: space-between; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.history-item:hover { background: var(--bg); }
+.history-item.selected { background: var(--soft); color: var(--accent); }
+.version-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 24px; }
+.version-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.version-bar .segmented button { height: 26px; font-size: 12px; padding: 0 10px; }
+.version-note { margin: 0; }
+.legend { padding: 0 4px; border-radius: 4px; }
+.legend.del { background: #fbe3e1; color: var(--err); text-decoration: line-through; }
+.legend.add { background: #dff3e6; color: var(--ok); }
+.version-text { flex: 1; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; font: 13px/1.6 'Cascadia Mono', Consolas, monospace; }
+.version-text pre { margin: 0; white-space: pre-wrap; font: inherit; }
+.diff-line { white-space: pre-wrap; padding: 0 6px; border-radius: 3px; }
+.diff-line.del { background: #fbe3e1; color: var(--err); text-decoration: line-through; }
+.diff-line.add { background: #dff3e6; color: var(--ok); }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { dirname } from '../lib/storage';
 import { useAutosave } from '../lib/useAutosave';
+import { useHistory } from '../lib/useHistory';
+import { saveFileVersion, type Version } from '../lib/history';
 import type { Vault } from '../lib/useVault';
 import {
   deleteForever,
@@ -15,6 +17,8 @@ import {
 } from '../lib/noteOps';
 import { formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
+import { HistoryPanel } from './HistoryPanel';
+import { Icon } from './icons';
 import { MarkdownEditor, PlainEditor } from './NoteEditor';
 import { NoteTree } from './NoteTree';
 
@@ -53,6 +57,15 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
   const { storage } = vault;
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
+  const latestText = useRef('');
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+  const history = useHistory(storage, (p) => {
+    if (p === openPathRef.current) setHistoryKey((k) => k + 1);
+  });
+  const currentText = useCallback(() => latestText.current, []);
 
   // Carrega a nota escolhida.
   useEffect(() => {
@@ -60,16 +73,23 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     setContent(null);
     setLoadError(null);
     setTitle(openPath ? noteTitle(openPath) : '');
+    history.loaded(null, null);
     if (!openPath) return;
     setShowTrash(false);
     setDir(dirname(openPath));
     storage
       .read(openPath)
-      .then((t) => alive && setContent(t))
+      .then((t) => {
+        if (!alive) return;
+        latestText.current = t;
+        history.loaded(openPath, t);
+        setContent(t);
+      })
       .catch((e) => alive && setLoadError(String(e)));
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPath, storage]);
 
   useEffect(() => {
@@ -92,6 +112,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     async (from: string, op: () => Promise<string | null>, message?: string): Promise<string | null> => {
       try {
         await flush();
+        await history.flush();
         const to = await op();
         await vault.remapAfter(from, to);
         if (openPath && (openPath === from || openPath.startsWith(from + '/'))) {
@@ -105,8 +126,37 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
         return null;
       }
     },
-    [flush, vault, openPath, onOpen, notify],
+    [flush, history, vault, openPath, onOpen, notify],
   );
+
+  const onEdit = useCallback(
+    (text: string) => {
+      latestText.current = text;
+      change(text);
+      history.edited(text);
+    },
+    [change, history],
+  );
+
+  /** Volta a nota para uma versão antiga. A de agora vira uma versão antes, então nada se perde. */
+  const restoreVersion = async (v: Version, text: string) => {
+    if (!openPath) return;
+    try {
+      await flush();
+      await history.flush();
+      await saveFileVersion(storage, openPath);
+      await storage.write(openPath, text);
+      history.loaded(openPath, text);
+      latestText.current = text;
+      vault.updateIndex(openPath, text);
+      setContent(text);
+      setRev((r) => r + 1);
+      setHistoryKey((k) => k + 1);
+      notify(`Versão das ${formatTime(v.at)} restaurada. A anterior ficou guardada no histórico.`);
+    } catch (e) {
+      notify(errText(e));
+    }
+  };
 
   const toTrash = (path: string) =>
     void relocate(
@@ -142,6 +192,13 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
               },
             },
             { label: 'Mover para…', onClick: () => setDialog({ kind: 'move', path }) },
+            {
+              label: 'Histórico de versões',
+              onClick: () => {
+                onOpen(path);
+                setHistoryOpen(true);
+              },
+            },
             {
               label: 'Duplicar',
               onClick: run(async () => {
@@ -269,6 +326,14 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
                   }}
                 />
                 <SaveBadge state={state} />
+                <button
+                  className={`ghost small${historyOpen ? ' on' : ''}`}
+                  onClick={() => setHistoryOpen((v) => !v)}
+                  aria-pressed={historyOpen}
+                  title="Versões anteriores desta nota"
+                >
+                  <Icon.clock /> Histórico
+                </button>
                 <button className="ghost small" onClick={() => toggleFavorite(openPath)} aria-pressed={isFav} title="Fixar no topo da árvore">
                   {isFav ? '★ Favorita' : '☆ Fixar'}
                 </button>
@@ -293,13 +358,24 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
             </div>
           )}
           {loadError && <div className="error-box">Não foi possível abrir: {loadError}</div>}
-          {openPath &&
-            content !== null &&
-            (isTxt ? (
-              <PlainEditor key={`${openPath}#${rev}`} initial={content} onChange={change} onConvert={() => void convertToMd()} />
-            ) : (
-              <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={change} />
-            ))}
+          {openPath && content !== null && (
+            <HistoryPanel
+              open={historyOpen}
+              storage={storage}
+              notePath={openPath}
+              currentText={currentText}
+              refreshKey={historyKey}
+              onRestore={(v, t) => void restoreVersion(v, t)}
+              onClose={() => setHistoryOpen(false)}
+              notify={notify}
+            >
+              {isTxt ? (
+                <PlainEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} onConvert={() => void convertToMd()} />
+              ) : (
+                <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} />
+              )}
+            </HistoryPanel>
+          )}
         </article>
       )}
 

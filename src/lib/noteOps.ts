@@ -1,5 +1,6 @@
 import { TRASH_PREFIX, basename, dirname, joinPath, type Entry, type Storage } from './storage';
 import { APP_DIR, freePath, noteTitle, safeFileName } from './vault';
+import { historyDir, moveHistory, moveHistoryTo, saveFileVersion } from './history';
 
 // Operações de organização: título/nome, mover, duplicar, Lixeira e favoritas.
 
@@ -26,6 +27,7 @@ export async function retitleNote(storage: Storage, path: string, newTitle: stri
   // Mesmo nome só mudando maiúsculas: no Windows é o mesmo arquivo.
   const target = sameName.toLowerCase() === path.toLowerCase() ? sameName : await freePath(storage, dir, title, e);
 
+  await saveFileVersion(storage, path);
   if (e === '.md') {
     const text = await storage.read(path);
     const first = text.split('\n', 1)[0];
@@ -39,7 +41,13 @@ export async function retitleNote(storage: Storage, path: string, newTitle: stri
       const tmp = `${path}.renomeando`;
       await storage.rename(path, tmp);
       await storage.rename(tmp, target);
-    } else await storage.rename(path, target);
+      const htmp = `${historyDir(path)}.renomeando`;
+      await moveHistoryTo(storage, path, htmp);
+      if (await storage.exists(htmp)) await storage.rename(htmp, historyDir(target));
+    } else {
+      await storage.rename(path, target);
+      await moveHistory(storage, path, target);
+    }
   }
   return target;
 }
@@ -49,7 +57,9 @@ export async function moveItem(storage: Storage, path: string, destDir: string):
   if (dirname(path) === destDir) return path;
   if (destDir === path || destDir.startsWith(path + '/')) throw new Error('Não dá para mover uma pasta para dentro dela mesma.');
   const target = await freeTarget(storage, destDir, basename(path));
+  await saveFileVersion(storage, path).catch(() => null); // pasta: não há versão a guardar
   await storage.rename(path, target);
+  await moveHistory(storage, path, target);
   return target;
 }
 
@@ -59,6 +69,7 @@ export async function renameFolder(storage: Storage, path: string, newName: stri
   if (name === basename(path)) return path;
   const target = await freeTarget(storage, dirname(path), name);
   await storage.rename(path, target);
+  await moveHistory(storage, path, target);
   return target;
 }
 
@@ -74,7 +85,10 @@ export async function duplicateNote(storage: Storage, path: string): Promise<str
 // ---------- Lixeira ----------
 // Cada exclusão vira uma pasta .anodo/lixeira/AAAAMMDD-HHMMSS-mmm-<n|p><níveis>/ com o caminho
 // original dentro, assim restaurar é só mover de volta. O sufixo diz se era nota (n) ou pasta (p)
-// e quantos níveis tem o caminho original.
+// e quantos níveis tem o caminho original. O histórico de versões vai junto, em
+// <balde>/.historico/<caminho original>, e volta ao restaurar.
+
+const TRASH_HISTORY = '.historico';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 export function trashStamp(d: Date): string {
@@ -94,8 +108,11 @@ export async function moveToTrash(storage: Storage, path: string, now = new Date
   const suffix = `-${kind}${path.split('/').length}`;
   let t = now.getTime();
   while (await storage.exists(TRASH_PREFIX + trashStamp(new Date(t)) + suffix)) t++;
-  const target = `${TRASH_PREFIX}${trashStamp(new Date(t))}${suffix}/${path}`;
+  const bucket = `${TRASH_PREFIX}${trashStamp(new Date(t))}${suffix}`;
+  const target = `${bucket}/${path}`;
+  if (kind === 'n') await saveFileVersion(storage, path, now).catch(() => null);
   await storage.rename(path, target);
+  await moveHistoryTo(storage, path, `${bucket}/${TRASH_HISTORY}/${path}`);
   return target;
 }
 
@@ -115,7 +132,7 @@ export function listTrash(entries: Entry[]): TrashItem[] {
     const i = rest.indexOf('/');
     if (i < 0) continue;
     const name = rest.slice(0, i);
-    if (seen.has(name)) continue;
+    if (seen.has(name) || rest.slice(i + 1).split('/')[0] === TRASH_HISTORY) continue;
     const info = parseBucket(name);
     const parts = rest.slice(i + 1).split('/');
     if (!info || parts.length < info.depth) continue;
@@ -130,6 +147,15 @@ export async function restoreFromTrash(storage: Storage, item: TrashItem): Promi
     ? await freeTarget(storage, dirname(item.originalPath), basename(item.originalPath))
     : item.originalPath;
   await storage.rename(`${item.bucket}/${item.originalPath}`, target);
+  const hist = `${item.bucket}/${TRASH_HISTORY}/${item.originalPath}`;
+  if (await storage.exists(hist)) {
+    if (await storage.exists(historyDir(target))) {
+      for (const e of await storage.listUnder(hist)) {
+        const dest = historyDir(target) + e.path.slice(hist.length);
+        if (e.kind === 'file' && !(await storage.exists(dest))) await storage.rename(e.path, dest);
+      }
+    } else await storage.rename(hist, historyDir(target));
+  }
   await storage.remove(item.bucket);
   return target;
 }

@@ -55,9 +55,11 @@ export function useAutosave(storage: Storage, path: string | null, onSaved?: (pa
   useEffect(() => {
     const onHide = () => void flush();
     window.addEventListener('beforeunload', onHide);
+    window.addEventListener('anodo:guardar', onHide);
     document.addEventListener('visibilitychange', onHide);
     return () => {
       window.removeEventListener('beforeunload', onHide);
+      window.removeEventListener('anodo:guardar', onHide);
       document.removeEventListener('visibilitychange', onHide);
     };
   }, [flush]);
