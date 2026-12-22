@@ -4,6 +4,8 @@ import CodeBlock from '@tiptap/extension-code-block';
 import Placeholder from '@tiptap/extension-placeholder';
 import type { EditorView } from '@tiptap/pm/view';
 import { copyText } from '../lib/clipboard';
+import { makeCardHandler, openArtifactHandler } from '../lib/artifactBus';
+import { artifactHref, hrefToArtifact } from '../lib/library';
 import { imageUrl, onImageChange, openImageHandler, pasteImageHandler } from '../lib/bus';
 import { NoteImageBase, markdownExtensions } from '../lib/markdownExtensions';
 import { extOf, isCapturePng, srcToPath } from '../lib/captures';
@@ -75,23 +77,29 @@ function handleImageFiles(view: EditorView, files: File[], pos?: number): boolea
   return true;
 }
 
-/** Bloco de comando (código) com botão Copiar. */
+/** Bloco de comando (código) com os botões Copiar e Virar cartão. */
 function CommandBlock({ node }: NodeViewProps) {
   const [copied, setCopied] = useState(false);
   return (
     <NodeViewWrapper className="cmd-block">
-      <button
-        type="button"
-        className="cmd-copy"
-        contentEditable={false}
-        onClick={async () => {
-          await copyText(node.textContent);
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        }}
-      >
-        <Icon.copy /> {copied ? 'Copiado' : 'Copiar'}
-      </button>
+      <div className="cmd-actions" contentEditable={false}>
+        {node.textContent.trim() !== '' && (
+          <button type="button" className="cmd-card" title="Criar um cartão de comando com este texto. A nota não muda." onClick={() => makeCardHandler.current?.(node.textContent)}>
+            Virar cartão
+          </button>
+        )}
+        <button
+          type="button"
+          className="cmd-copy"
+          onClick={async () => {
+            await copyText(node.textContent);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          <Icon.copy /> {copied ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
       <pre>
         <NodeViewContent<'code'> as="code" />
       </pre>
@@ -108,6 +116,8 @@ const CommandCodeBlock = CodeBlock.extend({
 export interface EditorApi {
   insertText: (s: string) => void;
   insertImage: (png: string, alt: string) => void;
+  /** Link para um cartão ou arquivo, no ponto do cursor. */
+  insertArtifact: (path: string, title: string) => void;
   /** Troca o título da primeira linha, se ele ainda for igual ao nome antigo da nota. */
   retitle: (from: string, to: string) => void;
 }
@@ -116,10 +126,12 @@ interface MdProps {
   initial: string;
   onChange: (markdown: string) => void;
   onReady?: (api: EditorApi) => void;
+  /** Botão Artefato da barra. */
+  onPickArtifact?: () => void;
 }
 
 /** Editor visual que lê e grava Markdown. */
-export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
+export function MarkdownEditor({ initial, onChange, onReady, onPickArtifact }: MdProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -131,6 +143,16 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
     content: initial,
     editorProps: {
       attributes: { class: 'prose', spellcheck: 'true', lang: 'pt-BR' },
+      handleDOMEvents: {
+        click: (_view, event) => {
+          const href = (event.target as HTMLElement).closest?.('a')?.getAttribute('href');
+          const path = href ? hrefToArtifact(href) : null;
+          if (!path) return false;
+          event.preventDefault();
+          openArtifactHandler.current?.(path);
+          return true;
+        },
+      },
       handlePaste: (view, event) => handleImageFiles(view, [...(event.clipboardData?.files ?? [])]),
       handleDrop: (view, event) => {
         const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
@@ -156,6 +178,19 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
       onReady({
         insertText: (s) => editor.chain().focus().insertContent(s).run(),
         insertImage: (png, alt) => editor.chain().focus().setImage({ src: `/${png}`, alt }).run(),
+        insertArtifact: (path, title) => {
+          const before = editor.state.selection.$to.nodeBefore?.text ?? '';
+          const link = [
+            ...(before && !/\s$/.test(before) ? [{ type: 'text', text: ' ' }] : []),
+            { type: 'text', text: title, marks: [{ type: 'link', attrs: { href: artifactHref(path) } }] },
+            { type: 'text', text: ' ' },
+          ];
+          const { $to } = editor.state.selection;
+          // Dentro de um comando ou do título não cabe link: vai para uma linha logo abaixo.
+          const block = editor.isActive('codeBlock') || editor.isActive('heading');
+          if (block) editor.chain().focus().insertContentAt($to.after($to.depth), { type: 'paragraph', content: link }).run();
+          else editor.chain().focus().insertContentAt($to.pos, link).unsetMark('link').run();
+        },
         retitle: (from, to) => {
           const first = editor.state.doc.firstChild;
           if (first?.type.name !== 'heading' || first.textContent.trim() !== from) return;
@@ -187,6 +222,11 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
         <button type="button" className={editor.isActive('codeBlock') ? 'on' : ''} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>
           Bloco de comando
         </button>
+        {onPickArtifact && (
+          <button type="button" onClick={onPickArtifact} title="Ligar um cartão de comando ou arquivo a esta nota">
+            Artefato
+          </button>
+        )}
         <span className="toolbar-spacer" />
         <span className="toolbar-hint">Visual · salva em .md</span>
       </div>

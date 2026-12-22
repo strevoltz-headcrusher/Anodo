@@ -11,7 +11,7 @@ const ITEMS: { id: View; label: string; icon: ComponentType; soon?: string }[] =
   { id: 'modelos', label: 'Modelos', icon: Icon.modelos },
   { id: 'assinaturas', label: 'Assinaturas', icon: Icon.assinaturas },
   { id: 'agenda', label: 'Agenda', icon: Icon.agenda, soon: 'fase 5' },
-  { id: 'artefatos', label: 'Artefatos', icon: Icon.artefatos, soon: 'fase 4' },
+  { id: 'artefatos', label: 'Artefatos', icon: Icon.artefatos },
   { id: 'capturas', label: 'Galeria', icon: Icon.capturas },
   { id: 'cofre', label: 'Cofre', icon: Icon.cofre, soon: 'fase 6' },
 ];

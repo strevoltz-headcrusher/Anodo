@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Entry, Storage } from './storage';
-import { SearchIndex } from './search';
+import { basename, type Entry, type Storage } from './storage';
+import { SearchIndex, fold } from './search';
+import { CARDS_DIR, cardText, parseCard, serializeCard, sortCards, type Card } from './cards';
+import { useLibrary } from './useLibrary';
+import { LIBRARY_DIR, linkedArtifacts, metaPath, searchTerms, snippetAround, type LibraryFile } from './library';
 import { ensureStarters } from './starter';
-import { FAVORITES_PATH, parseFavorites, purgeTrash, remapFavorites } from './noteOps';
+import { FAVORITES_PATH, moveToTrash, parseFavorites, purgeTrash, remapFavorites } from './noteOps';
 import {
   parseSignature,
   parseTemplate,
@@ -13,11 +16,26 @@ import {
   type Template,
 } from './templates';
 import { parseTheme, type Theme } from './theme';
-import { APP_DIR, buildTree, isHidden, isNote, noteTitle } from './vault';
+import { APP_DIR, buildTree, freePath, isHidden, isNote, noteTitle } from './vault';
 
 const THEME_PATH = `${APP_DIR}/tema.json`;
 const TEMPLATES_DIR = `${APP_DIR}/modelos/`;
 const SIGNATURES_DIR = `${APP_DIR}/assinaturas/`;
+
+export interface SearchHit {
+  kind: 'nota' | 'cartao' | 'arquivo';
+  path: string;
+  title: string;
+  snippet: string;
+  score: number;
+  /** Texto no lugar do caminho (cartões e arquivos). */
+  where?: string;
+  /** Página do PDF onde as palavras aparecem. */
+  page?: number;
+}
+
+/** O que conta na busca de um arquivo além do que está dentro dele. */
+export const fileLabel = (f: LibraryFile) => [f.title, basename(f.path), f.equipment, f.tags.join(' '), f.description].join('\n');
 
 /** Estado da pasta de notas aberta: árvore, busca, tema, modelos e assinaturas. */
 export function useVault(storage: Storage) {
@@ -25,6 +43,8 @@ export function useVault(storage: Storage) {
   const [theme, setThemeState] = useState<Theme>(() => parseTheme(null));
   const [templates, setTemplates] = useState<Template[]>([]);
   const [signatures, setSignatures] = useState<Signature[]>([]);
+  const [cards, setCards] = useState<Card[]>([]);
+  const cardCache = useRef(new Map<string, { modified: number; card: Card }>());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const index = useRef(new SearchIndex());
@@ -48,10 +68,10 @@ export function useVault(storage: Storage) {
       if (!startersChecked.current) {
         startersChecked.current = true;
         const firstTime = !list.some((e) => e.path === APP_DIR);
-        const replaced = await ensureStarters(storage, firstTime);
+        const { replaced, created } = await ensureStarters(storage, firstTime);
         if (replaced) setNotice(`${replaced} exemplo(s) antigo(s) trocado(s) pelos novos. Os antigos estão na Lixeira.`);
         const purged = await purgeTrash(storage, list);
-        if (firstTime || replaced || purged) return load();
+        if (firstTime || replaced || created || purged) return load();
       }
 
       const files = list.filter((e) => e.kind === 'file');
@@ -90,8 +110,22 @@ export function useVault(storage: Storage) {
       );
       setSignatures(readSig.filter((s) => s !== undefined));
 
+      // Cartões de comando: só lê de novo o que mudou.
+      const cardFiles = files.filter((e) => e.path.startsWith(CARDS_DIR) && e.path.endsWith('.md'));
+      const cache = cardCache.current;
+      await Promise.all(
+        cardFiles.map(async (e) => {
+          if (cache.get(e.path)?.modified === e.modified) return;
+          const text = await read(e.path);
+          if (text !== null) cache.set(e.path, { modified: e.modified, card: parseCard(e.path, text) });
+        }),
+      );
+      const here = new Set(cardFiles.map((e) => e.path));
+      for (const p of [...cache.keys()]) if (!here.has(p)) cache.delete(p);
+      setCards(sortCards([...cache.values()].map((c) => c.card)));
+
       // Índice de busca: só lê de novo o que mudou desde a última vez.
-      const notes = files.filter((e) => isNote(e.path) && !isHidden(e.path));
+      const notes = files.filter((e) => isNote(e.path) && !isHidden(e.path) && !e.path.startsWith(LIBRARY_DIR + '/'));
       const seen = new Set<string>();
       for (const e of notes) {
         seen.add(e.path);
@@ -169,6 +203,65 @@ export function useVault(storage: Storage) {
     [storage],
   );
 
+  /** Grava o cartão. O arquivo não muda de nome depois de criado, para os links das notas continuarem valendo. */
+  const saveCard = useCallback(
+    async (c: Card): Promise<Card> => {
+      const saved = c.path ? c : { ...c, path: await freePath(storage, CARDS_DIR.slice(0, -1), c.name) };
+      await storage.write(saved.path, serializeCard(saved));
+      cardCache.current.set(saved.path, { modified: -1, card: saved });
+      setCards((list) => sortCards([...list.filter((x) => x.path !== saved.path), saved]));
+      return saved;
+    },
+    [storage],
+  );
+
+  /** Manda para a Lixeira um modelo, uma assinatura, um cartão ou um arquivo da biblioteca. */
+  const discard = useCallback(
+    async (path: string) => {
+      await moveToTrash(storage, path, new Date(), path.startsWith(LIBRARY_DIR + '/') ? [metaPath(path)] : []);
+      await refresh();
+    },
+    [storage, refresh],
+  );
+
+  const library = useLibrary(storage, entries);
+
+  const search = useCallback(
+    (q: string): SearchHit[] => {
+      const terms = searchTerms(q);
+      if (!terms.length) return [];
+      const out: SearchHit[] = index.current.search(q).map((h) => ({ ...h, kind: 'nota' }));
+      for (const c of cards) {
+        const text = cardText(c);
+        const title = fold(c.name);
+        const folded = fold(text);
+        if (!terms.every((t) => title.includes(t) || folded.includes(t))) continue;
+        const inText = terms.find((t) => folded.includes(t));
+        const score = terms.reduce((n, t) => n + (title.includes(t) ? 10 : 0) + (folded.includes(t) ? 1 : 0), 0);
+        out.push({ kind: 'cartao', path: c.path, title: c.name, where: `Cartão${c.equipment ? ` · ${c.equipment}` : ''}`, snippet: inText ? snippetAround(text, folded, inText) : '', score });
+      }
+      for (const f of library.files) {
+        const m = library.content.match(f.path, terms, fileLabel(f));
+        if (!m) continue;
+        out.push({
+          kind: 'arquivo',
+          path: f.path,
+          title: f.title,
+          where: `Arquivo${m.hit?.label ? ` · ${m.hit.label}` : ''}`,
+          snippet: m.hit?.snippet ?? f.description,
+          page: m.hit?.page,
+          score: m.inLabel * 10 + (m.hit ? 1 : 0),
+        });
+      }
+      return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'pt-BR')).slice(0, 60);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cards, library.files, library.version, indexVersion],
+  );
+
+  /** "Usado em": notas com link para um cartão ou arquivo. */
+  const usedIn = useCallback((path: string) => index.current.filter((t) => linkedArtifacts(t).has(path)), []);
+
   const saveSignature = useCallback(
     async (s: Signature) => {
       let list = [...signatures.filter((x) => x.path !== s.path), s];
@@ -225,10 +318,15 @@ export function useVault(storage: Storage) {
     theme,
     templates,
     signatures,
+    cards,
+    saveCard,
+    library,
+    discard,
+    usedIn,
     loading,
     error,
     refresh,
-    search: (q: string) => index.current.search(q),
+    search,
     indexSize: index.current.size,
     indexVersion,
     updateIndex,

@@ -2,7 +2,22 @@
 
 Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) com a identidade AM TECH, toda configurável para whitelabel.
 
-## Versão 0.2: Notas + Modelos
+## Versão 0.4: Artefatos
+
+- **Cartões de comando**: um ou mais passos com campos preenchíveis (as mesmas keywords dos Modelos), Copiar em cada passo e Copiar tudo. O que você digita passa para o próximo cartão com o mesmo campo, até clicar em Limpar ou fechar o Ânodo.
+- **Registrar no diário** grava o comando preenchido, com hora e lugar para colar o retorno.
+- **Virar cartão** num bloco de comando de qualquer nota. Vem um kit Nokia ISAM só com consultas (`show`).
+- **Biblioteca de arquivos** em `Artefatos/`, com equipamento, etiquetas e descrição. A busca procura dentro de PDF, `.xlsx`, `.docx` e texto. PDF e imagem abrem no Ânodo; o resto, no programa dele. PDF escaneado, `.xls` e `.doc` antigos são achados só pelo nome e pelos dados.
+- **Botão Artefato** na barra da nota cria o link; o item mostra em "Usado em" as notas que apontam para ele.
+- **Modelos e Assinaturas**: excluir pela tela (vai para a Lixeira) e copiar um modelo para e-mail já com a assinatura com logo.
+
+## Versão 0.3: histórico, diário e captura
+
+- **Histórico de versões** por nota, com comparação e restauração.
+- **Diário** com modelo próprio, tarefas pendentes que passam para o dia seguinte e calendário.
+- **Print Screen** com editor de anotação, Galeria e Entrada do celular.
+
+## Notas e Modelos (desde a 0.2)
 
 - **Pasta de notas** em qualquer lugar do PC, de preferência dentro do Google Drive. As notas são arquivos `.md` e `.txt` comuns.
 - **Salva sozinho** enquanto você digita, com gravação segura (nunca deixa um arquivo pela metade).
@@ -33,7 +48,7 @@ Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) 
 - **Assinaturas** em texto puro e em versão com logo para e-mail.
 - **Aparência**: nome do app, subtítulo, logos, cores, tema claro/escuro e tela inicial. Fica em `.anodo/tema.json` dentro da pasta de notas.
 
-Ainda não fazem parte desta fase: captura de tela (fase 2), artefatos e cartões de comando (fase 4), agenda Google (fase 5), cofre (fase 6).
+Próximas fases: agenda Google (fase 5) e cofre (fase 6).
 
 ## Onde ficam os arquivos
 
@@ -43,9 +58,14 @@ Pasta de notas/
 ├─ Entrada/                 notas rápidas (Ctrl+Alt+N)
 ├─ Importados/              .txt antigos importados
 ├─ Clientes/…               suas pastas
+├─ Anexos/                  imagens e capturas
+├─ Artefatos/               arquivos da biblioteca
 └─ .anodo/
    ├─ modelos/*.md          um arquivo por modelo
    ├─ assinaturas/*.md      um arquivo por assinatura
+   ├─ comandos/*.md         um arquivo por cartão de comando
+   ├─ artefatos/*.json      equipamento e etiquetas de cada arquivo
+   ├─ historico/            versões das notas
    ├─ tema.json             aparência e marca
    ├─ favoritas.json        notas fixadas no topo
    └─ lixeira/              itens excluídos (30 dias)

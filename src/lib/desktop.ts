@@ -1,4 +1,8 @@
 import { toBytes } from './ipcBytes';
+import type { Storage } from './storage';
+import { LIBRARY_DIR, LIBRARY_EXT, fileExt } from './library';
+import { isTauri } from './tauriStorage';
+import { freePath } from './vault';
 // Integração com o Windows (bandeja, Print Screen, iniciar com o sistema).
 // As preferências ficam neste computador (localStorage), porque valem por máquina.
 
@@ -92,3 +96,53 @@ export async function readExternalImage(path: string): Promise<{ bytes: Uint8Arr
 }
 
 export const quitApp = () => invoke<void>('app_quit');
+
+// ---------- Biblioteca de arquivos (Artefatos) ----------
+
+/** Acima disto, um arquivo solto na tela demoraria demais para passar pela memória; pelo botão não há limite. */
+const DROP_LIMIT = 100 * 1024 * 1024;
+
+/** Copia para Artefatos/ os arquivos soltos na tela (ou escolhidos no navegador). */
+export async function addLibraryFiles(storage: Storage, files: File[]): Promise<string[]> {
+  const big = files.find((f) => f.size > DROP_LIMIT);
+  if (big) throw new Error(`"${big.name}" é grande demais para arrastar. Use o botão Adicionar arquivo.`);
+  const out: string[] = [];
+  for (const f of files) {
+    const ext = `.${fileExt(f.name)}`;
+    const path = await freePath(storage, LIBRARY_DIR, f.name.slice(0, -ext.length), ext);
+    await storage.writeBytes(path, new Uint8Array(await f.arrayBuffer()));
+    out.push(path);
+  }
+  return out;
+}
+
+/** Botão Adicionar arquivo. Devolve os caminhos dentro da pasta de notas (vazio se a pessoa desistiu). */
+export async function addLibraryPick(storage: Storage, desktop: boolean): Promise<string[]> {
+  if (!desktop) {
+    return new Promise((resolve, reject) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.accept = LIBRARY_EXT.map((e) => `.${e}`).join(',');
+      input.oncancel = () => resolve([]);
+      input.onchange = () => addLibraryFiles(storage, [...(input.files ?? [])]).then(resolve, reject);
+      input.click();
+    });
+  }
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ multiple: true, directory: false, title: 'Adicionar à biblioteca (o original fica onde está)', filters: [{ name: 'Arquivos de consulta', extensions: LIBRARY_EXT }] });
+  const sources = Array.isArray(r) ? r : typeof r === 'string' ? [r] : [];
+  if (!sources.length) return [];
+  return invoke<string[]>('library_add', { root: storage.root, sources, dest: LIBRARY_DIR });
+}
+
+/** Abre no programa padrão do Windows (Excel, Word, leitor de PDF...). */
+export async function openLibraryFile(storage: Storage, path: string): Promise<void> {
+  if (isTauri()) return invoke<void>('library_open', { root: storage.root, path });
+  const url = URL.createObjectURL(new Blob([(await storage.readBytes(path)) as BlobPart]));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = path.slice(path.lastIndexOf('/') + 1);
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

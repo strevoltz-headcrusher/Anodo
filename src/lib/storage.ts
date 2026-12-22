@@ -101,7 +101,7 @@ export class MemoryStorage implements Storage {
   async readBytes(path: string): Promise<Uint8Array> {
     const f = this.files.get(cleanPath(path));
     if (!f) throw new Error(`Arquivo não encontrado: ${path}`);
-    return f.bytes ?? new TextEncoder().encode(f.content);
+    return f.bytes?.slice() ?? new TextEncoder().encode(f.content);
   }
 
   async writeBytes(path: string, data: Uint8Array): Promise<void> {

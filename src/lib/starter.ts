@@ -1,5 +1,5 @@
 import type { Storage } from './storage';
-import { LEGACY_STARTER_HASHES, STARTER_FILES, STARTER_VERSION } from './seed';
+import { LEGACY_STARTER_HASHES, STARTER_CARDS, STARTER_FILES, STARTER_VERSION } from './seed';
 import { moveToTrash } from './noteOps';
 import { APP_DIR } from './vault';
 
@@ -22,17 +22,17 @@ export function fingerprint(text: string): string {
 /**
  * Cria os exemplos que faltam e troca os exemplos de versões antigas que a
  * pessoa nunca editou. Os antigos vão para a Lixeira, nada é apagado.
- * Retorna quantos exemplos antigos foram trocados.
+ * Quem já tinha os exemplos recebe só os novos: um exemplo que a pessoa excluiu não volta.
  */
-export async function ensureStarters(storage: Storage, firstTime: boolean): Promise<number> {
+export async function ensureStarters(storage: Storage, firstTime: boolean): Promise<{ replaced: number; created: number }> {
   let current = 0;
   if (!firstTime && (await storage.exists(VERSION_PATH))) {
     current = Number.parseInt((await storage.read(VERSION_PATH)).trim(), 10) || 0;
   }
-  if (current >= STARTER_VERSION) return 0;
+  if (current >= STARTER_VERSION) return { replaced: 0, created: 0 };
 
   let replaced = 0;
-  if (!firstTime) {
+  if (!firstTime && current < 2) {
     const candidates = (await storage.list()).filter(
       (e) => e.kind === 'file' && /^\.anodo\/(modelos|assinaturas)\/[^/]+\.md$/.test(e.path),
     );
@@ -43,9 +43,12 @@ export async function ensureStarters(storage: Storage, firstTime: boolean): Prom
       }
     }
   }
-  for (const [path, content] of Object.entries(STARTER_FILES)) {
-    if (!(await storage.exists(path))) await storage.write(path, content);
+  let created = 0;
+  for (const [path, content] of Object.entries(current < 2 ? { ...STARTER_FILES, ...STARTER_CARDS } : STARTER_CARDS)) {
+    if (await storage.exists(path)) continue;
+    await storage.write(path, content);
+    created++;
   }
   await storage.write(VERSION_PATH, `${STARTER_VERSION}\n`);
-  return replaced;
+  return { replaced, created };
 }

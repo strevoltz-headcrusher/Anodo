@@ -7,9 +7,11 @@ import { useVault } from './lib/useVault';
 import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf } from './lib/vault';
 import { ensureDiary } from './lib/diary';
 import { PHONE_DIR, extOf, isImagePath, listPhoneInbox } from './lib/captures';
+import { makeCardHandler, openArtifactHandler } from './lib/artifactBus';
 import { applyDesktopPrefs, pickExternalImage, quitApp, startCapture, takeCapture } from './lib/desktop';
 import { useCaptureCenter } from './components/CaptureCenter';
 import { GalleryView } from './components/GalleryView';
+import { ArtifactsView, type ArtifactTarget } from './components/ArtifactsView';
 import { AppearanceView } from './components/AppearanceView';
 import { NotesView } from './components/NotesView';
 import { SearchPalette } from './components/SearchPalette';
@@ -73,6 +75,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
   const [searching, setSearching] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [preview, setPreview] = useState<Theme | null>(null);
+  const [target, setTarget] = useState<ArtifactTarget | null>(null); // o que abrir em Artefatos
   const started = useRef(false);
 
   const theme = preview ?? vault.theme;
@@ -118,6 +121,22 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     setSearching(false);
     if (path) localStorage.setItem(LAST_KEY, path);
   }, []);
+
+  // ----- Artefatos -----
+  const openArtifact = useCallback((t: ArtifactTarget) => {
+    setTarget(t);
+    setView('artefatos');
+    setSearching(false);
+  }, []);
+  const targetDone = useCallback(() => setTarget(null), []);
+  useEffect(() => {
+    openArtifactHandler.current = (path) => openArtifact({ path });
+    makeCardHandler.current = (draft) => openArtifact({ draft });
+    return () => {
+      openArtifactHandler.current = null;
+      makeCardHandler.current = null;
+    };
+  }, [openArtifact]);
 
   /** Troca o caminho da nota aberta sem mudar de tela (renomear, mover, virada do dia). */
   const follow = useCallback((path: string | null) => {
@@ -394,10 +413,11 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             onPhoneToDiary={(p) => void capture.phoneToDiary(p)}
           />
         )}
-        {(view === 'agenda' || view === 'artefatos' || view === 'cofre') && <ComingSoon view={view} />}
+        {view === 'artefatos' && <ArtifactsView vault={vault} desktop={desktop} target={target} onTargetDone={targetDone} onOpenNote={open} notify={notify} />}
+        {(view === 'agenda' || view === 'cofre') && <ComingSoon view={view} />}
       </main>
       {capture.ui}
-      {searching && <SearchPalette search={vault.search} onOpen={open} onClose={() => setSearching(false)} />}
+      {searching && <SearchPalette search={vault.search} onOpen={(h, q) => (h.kind === 'nota' ? open(h.path) : openArtifact({ path: h.path, page: h.page, query: h.kind === 'arquivo' ? q : '' }))} onClose={() => setSearching(false)} />}
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -408,7 +428,6 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
 }
 
 const SOON: Record<string, { title: string; phase: string; text: string }> = {
-  artefatos: { title: 'Artefatos', phase: 'Fase 4', text: 'Biblioteca de PDFs, planilhas e diagramas, e cartões de comando com o kit Nokia.' },
   agenda: { title: 'Agenda', phase: 'Fase 5', text: 'Google Agenda integrado, com eventos ligados às notas e lembretes no Windows.' },
   cofre: { title: 'Cofre', phase: 'Fase 6', text: 'Logins e senhas criptografados, com senha mestra e Windows Hello.' },
 };

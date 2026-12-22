@@ -132,8 +132,11 @@ button.small { height: 28px; padding: 0 8px; font-size: 12px; }
 .prose ul[data-type='taskList'] li { display: flex; gap: 8px; }
 .prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
 .cmd-block { position: relative; margin: 10px 0; }
-.cmd-block pre { margin: 0; background: var(--brand); color: #e6ecf5; border-radius: 8px; padding: 14px 16px; padding-right: 96px; font: 13px/1.6 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; }
-.cmd-copy { position: absolute; top: 8px; right: 8px; height: 28px; padding: 0 10px; border: 0; background: #fff; color: var(--brand); font-size: 12px; font-weight: 600; }
+.cmd-block pre { margin: 0; background: var(--brand); color: #e6ecf5; border-radius: 8px; padding: 14px 16px; padding-right: 200px; font: 13px/1.6 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; }
+.cmd-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.cmd-actions .cmd-card { height: 28px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.35); background: transparent; color: #e6ecf5; font-size: 12px; opacity: 0; }
+.cmd-block:hover .cmd-card, .cmd-card:focus-visible { opacity: 1; }
+.cmd-copy { height: 28px; padding: 0 10px; border: 0; background: #fff; color: var(--brand); font-size: 12px; font-weight: 600; }
 .plain-editor { flex: 1; resize: none; border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; background: var(--surface); color: var(--text); font: 14px/1.6 'Cascadia Mono', Consolas, monospace; outline: none; }
 
 /* Assinaturas e aparência */
@@ -385,3 +388,52 @@ button.danger-outline:hover { background: rgba(200, 40, 40, 0.08); }
 .annot-hint { flex: 1 1 0; text-align: right; }
 @media (max-width: 1100px) { .annot-hint { display: none; } .annot-bar { flex-wrap: wrap; } }
 .annot-font { display: inline-flex; gap: 4px; } .annotator .annot-font .annot-tool { font-size: 13px; font-weight: 700; }
+
+/* ---------- 0.4: Artefatos ---------- */
+.art-search input { width: min(340px, 34vw); }
+.art-body { flex: 1; min-height: 0; display: flex; }
+.art-filters { width: 236px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 18px 14px; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); }
+.art-kinds { flex: none; }
+.art-kinds button { padding: 0 4px; font-size: 12px; min-width: 0; }
+.art-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.art-chip { height: auto; min-height: 28px; padding: 4px 10px; border-radius: 14px; font-size: 12px; text-align: left; }
+.art-chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.art-list { width: 290px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 18px 12px; overflow-y: auto; border-right: 1px solid var(--border); }
+.art-list .card-btn { flex: none; min-width: 0; }
+.art-list .card-btn strong, .art-hit { overflow-wrap: anywhere; }
+.art-hit { color: var(--text); margin-top: 2px; }
+.art-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 28px; overflow-y: auto; }
+.art-detail > * { flex: none; }
+.art-detail > .empty { margin: auto; }
+.art-title { font-size: 16px; overflow-wrap: anywhere; }
+.art-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
+.art-desc { margin: 0; white-space: pre-wrap; line-height: 1.5; }
+.art-field.reused input, .art-field.reused select, .art-field.reused textarea { border-color: #d9a400; background: #fff8e1; color: #142033; }
+.art-step { display: flex; flex-direction: column; gap: 6px; }
+.art-step-title { font-weight: 600; font-size: 13px; }
+.art-command { margin: 0; background: #0e2340; color: #e6ecf5; border-radius: 8px; padding: 12px 14px; font: 13px/1.6 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.art-meta { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+.art-open { align-items: flex-start; }
+.art-open p { margin: 0; }
+.art-image { max-width: 100%; align-self: flex-start; border: 1px solid var(--border); border-radius: 8px; }
+.art-text { margin: 0; max-height: 65vh; overflow: auto; font: 13px/1.5 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.art-dragging .art-body { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.art-pick button { height: auto; min-height: 40px; padding: 6px 10px; flex-direction: column; align-items: flex-start; gap: 0; }
+.prose a[href^='/Artefatos/'], .prose a[href^='/.anodo/comandos/'] { cursor: pointer; background: var(--soft); border-radius: 6px; padding: 1px 6px; text-decoration: none; font-weight: 500; }
+
+/* Leitor de PDF */
+.pdf { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.pdf-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.pdf-page { display: inline-flex; align-items: center; gap: 6px; }
+.pdf-page input { width: 48px; height: 28px; text-align: center; border: 1px solid #c9d2df; border-radius: 6px; background: var(--surface); }
+.pdf-zoom { min-width: 40px; text-align: center; }
+.pdf-scroll { height: 72vh; overflow: auto; scrollbar-gutter: stable; background: #8a93a3; }
+.pdf-sheet { position: relative; width: max-content; margin: 0 auto; background: #fff; }
+.pdf-sheet canvas { display: block; }
+.pdf-msg { margin: 0; padding: 20px; background: var(--surface); }
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer .hit { background: rgba(255, 213, 0, 0.4); }
+.textLayer ::selection { background: rgba(36, 86, 201, 0.3); }

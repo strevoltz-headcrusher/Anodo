@@ -89,6 +89,26 @@ export function serializeSignature(s: Signature): string {
   );
 }
 
+/** Marca o lugar da assinatura enquanto o e-mail é montado. */
+export const SIGNATURE_SLOT = '\uE000assinatura\uE000';
+
+/**
+ * Modelo pronto para colar no e-mail. `text` é o resultado com SIGNATURE_SLOT no lugar de
+ * {{assinatura}}; se o modelo não tem esse campo, a assinatura entra no fim.
+ */
+export function emailBody(text: string, sig: Signature | undefined, sigHtml: string): { html: string; plain: string } {
+  const full = !sig || text.includes(SIGNATURE_SLOT) ? text : `${text.trimEnd()}\n\n${SIGNATURE_SLOT}`;
+  const html = full
+    .split(SIGNATURE_SLOT)
+    .map((part, i, all) => {
+      // As quebras coladas na assinatura já viram espaço em volta da tabela dela.
+      const lines = (i ? part.replace(/^\r?\n/, '') : part).replace(i < all.length - 1 ? /\r?\n$/ : /\s+$/, '');
+      return lines ? `<div>${escapeHtml(lines).replace(/ {2}/g, ' &nbsp;').replace(/\r?\n/g, '<br>')}</div>` : '';
+    })
+    .join(sig ? sigHtml : '');
+  return { html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${html}</div>`, plain: full.replaceAll(SIGNATURE_SLOT, sig?.text ?? '') };
+}
+
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

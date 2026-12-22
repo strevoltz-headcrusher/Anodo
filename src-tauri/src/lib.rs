@@ -166,6 +166,62 @@ fn read_external_image(path: String) -> CmdResult<tauri::ipc::Response> {
     Ok(tauri::ipc::Response::new(fs::read(p).map_err(err)?))
 }
 
+/// Tipos aceitos na biblioteca (a mesma lista de src/lib/library.ts). Fica de fora tudo que
+/// o Windows executaria ao abrir: a pasta é sincronizada e pode receber arquivo de outro PC.
+const LIBRARY_EXT: [&str; 35] = [
+    "pdf", "png", "jpg", "jpeg", "webp", "gif", "bmp", "xlsx", "xlsm", "xls", "csv", "ods", "docx", "doc", "odt", "rtf",
+    "pptx", "ppt", "txt", "md", "log", "cfg", "conf", "json", "xml", "yaml", "yml", "vsdx", "vsd", "drawio", "dwg", "dxf",
+    "kml", "kmz", "zip",
+];
+
+fn library_ext_ok(p: &Path) -> bool {
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    LIBRARY_EXT.contains(&ext.as_str())
+}
+
+/// Copia arquivos escolhidos no PC para a biblioteca, sem sobrescrever nada. Devolve os caminhos novos.
+#[tauri::command(async)]
+fn library_add(root: String, sources: Vec<String>, dest: String) -> CmdResult<Vec<String>> {
+    let root_path = PathBuf::from(&root);
+    let dir = resolve(&root, &dest)?;
+    fs::create_dir_all(&dir).map_err(err)?;
+    let mut out = Vec::new();
+    for source in sources {
+        let src = PathBuf::from(&source);
+        if !library_ext_ok(&src) || !src.is_file() {
+            return Err(format!("Este arquivo não pode entrar na biblioteca: {source}"));
+        }
+        let Some(name) = src.file_name() else { continue };
+        let target = free_target(&dir.join(name));
+        let tmp = target.with_extension(format!("{}.anodo-tmp", target.extension().and_then(|e| e.to_str()).unwrap_or("")));
+        fs::copy(&src, &tmp).and_then(|_| fs::rename(&tmp, &target)).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            err(e)
+        })?;
+        out.extend(to_rel(&root_path, &target));
+    }
+    Ok(out)
+}
+
+/// Caminho de um arquivo da biblioteca, só se ele puder ser aberto.
+fn library_file(root: &str, path: &str) -> CmdResult<PathBuf> {
+    let p = resolve(root, path)?;
+    if !path.replace('\\', "/").starts_with("Artefatos/") || !library_ext_ok(&p) {
+        return Err("Só dá para abrir arquivos da biblioteca.".into());
+    }
+    if !p.is_file() {
+        return Err(format!("Arquivo não encontrado: {path}"));
+    }
+    // Barras do próprio sistema: o Windows não abre um caminho com as duas misturadas.
+    Ok(p.components().collect())
+}
+
+/// Abre um arquivo da biblioteca no programa padrão (Excel, Word, leitor de PDF...).
+#[tauri::command(async)]
+fn library_open(root: String, path: String) -> CmdResult<()> {
+    open::that_detached(library_file(&root, &path)?).map_err(err)
+}
+
 fn write_atomic(p: &Path, content: &[u8]) -> CmdResult<()> {
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(err)?;
@@ -426,6 +482,8 @@ pub fn run() {
             vault_exists,
             vault_remove,
             vault_import,
+            library_add,
+            library_open,
             set_close_to_tray,
             printscreen_set,
             open_windows_printscreen_settings,
@@ -526,6 +584,34 @@ mod tests {
         fs::write(&txt, "x").unwrap();
         assert!(read_external_image(txt.to_string_lossy().into_owned()).is_err());
         assert!(read_external_image(src.path().join("nao.png").to_string_lossy().into_owned()).is_err());
+    }
+
+    #[test]
+    fn biblioteca_copia_sem_sobrescrever() {
+        let (_d, r) = root();
+        let src = tempfile::tempdir().unwrap();
+        let pdf = src.path().join("Manual.pdf");
+        fs::write(&pdf, "1").unwrap();
+        let exe = src.path().join("virus.exe");
+        fs::write(&exe, "x").unwrap();
+        let s = pdf.to_string_lossy().into_owned();
+        assert_eq!(library_add(r.clone(), vec![s.clone()], "Artefatos".into()).unwrap(), vec!["Artefatos/Manual.pdf"]);
+        assert_eq!(library_add(r.clone(), vec![s], "Artefatos".into()).unwrap(), vec!["Artefatos/Manual (2).pdf"]);
+        assert!(pdf.is_file());
+        assert!(library_add(r, vec![exe.to_string_lossy().into_owned()], "Artefatos".into()).is_err());
+    }
+
+    #[test]
+    fn so_abre_arquivo_da_biblioteca() {
+        let (_d, r) = root();
+        for p in ["Artefatos/a.pdf", "Artefatos/a.bat", "fora.pdf"] {
+            vault_write(r.clone(), p.into(), "x".into()).unwrap();
+        }
+        assert!(library_file(&r, "Artefatos/a.pdf").is_ok());
+        assert!(library_file(&r, "Artefatos/a.bat").is_err());
+        assert!(library_file(&r, "fora.pdf").is_err());
+        assert!(library_file(&r, "Artefatos/../fora.pdf").is_err());
+        assert!(library_file(&r, "Artefatos/nao.pdf").is_err());
     }
 
     #[test]

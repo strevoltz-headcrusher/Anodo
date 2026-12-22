@@ -14,6 +14,8 @@ describe('abrir e gravar uma nota no editor visual', () => {
     ['lista e texto', '- a\n- b\n\ntexto'],
     ['lista numerada', '1. a\n2. b'],
     ['bloco de comando', '```\nshow equipment ont status pon 1/1/3/7\n  recuo\n```'],
+    ['link para artefato', 'veja [Manual ONT](/Artefatos/Manual%20%28ONT%29.pdf) e [Sinal](/.anodo/comandos/Sinal%20%C3%B3ptico.md) fim'],
+    ['bloco vazio para colar o retorno', 'Retorno:\n\n```\n```'],
     ['tabela', '| Porta | ONT |\n| --- | --- |\n| 1/1/3/7 | **12** |\n| a \\| b |  |\n\ndepois'],
   ])('não muda: %s', (_n, md) => {
     expect(roundTrip(md).trim()).toBe(md);

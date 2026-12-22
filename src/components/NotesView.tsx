@@ -16,7 +16,9 @@ import {
   type TrashItem,
 } from '../lib/noteOps';
 import { TREE_HIDDEN, diaryDateOf, diaryPath, formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
+import { LIBRARY_DIR } from '../lib/library';
 import { diaryDays, ensureDiary } from '../lib/diary';
+import { ArtifactPicker } from './ArtifactPicker';
 import { DiaryNav } from './DiaryNav';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
 import { HistoryPanel } from './HistoryPanel';
@@ -48,6 +50,7 @@ type DialogState =
   | { kind: 'rename-folder'; path: string }
   | { kind: 'new-folder'; dir: string }
   | { kind: 'empty-trash' }
+  | { kind: 'artifact' }
   | { kind: 'delete-forever'; item: TrashItem };
 
 const isUnder = (p: string, dir: string) => p === dir || p.startsWith(dir + '/');
@@ -481,7 +484,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewN
               {isTxt ? (
                 <PlainEditor key={rev} initial={content} onChange={onEdit} onConvert={run(convertToMd)} />
               ) : (
-                <MarkdownEditor key={rev} initial={content} onChange={onEdit} onReady={(api) => (editorApi.current = api)} />
+                <MarkdownEditor key={rev} initial={content} onChange={onEdit} onReady={(api) => (editorApi.current = api)} onPickArtifact={() => setDialog({ kind: 'artifact' })} />
               )}
             </HistoryPanel>
           )}
@@ -489,6 +492,16 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewN
       )}
 
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {dialog.kind === 'artifact' && (
+        <ArtifactPicker
+          vault={vault}
+          onClose={() => setDialog({ kind: 'none' })}
+          onPick={(path, name) => {
+            setDialog({ kind: 'none' });
+            editorApi.current?.insertArtifact(path, name);
+          }}
+        />
+      )}
       {dialog.kind === 'move' && (
         <FolderPicker
           folders={folders}
@@ -572,6 +585,17 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewN
   );
 }
 
+/** "Nota · estava em Clientes", ou o tipo e a tela de onde o item saiu. */
+function trashKind(it: TrashItem): string {
+  const p = it.originalPath;
+  if (p.startsWith('.anodo/comandos/')) return 'Cartão de comando · estava em Artefatos';
+  if (p.startsWith('.anodo/modelos/')) return 'Modelo · estava em Modelos';
+  if (p.startsWith('.anodo/assinaturas/')) return 'Assinatura · estava em Assinaturas';
+  if (p.startsWith(`${LIBRARY_DIR}/`)) return 'Arquivo · estava em Artefatos';
+  const kind = it.kind === 'dir' ? 'Pasta' : /\.(png|jpe?g|webp|gif|bmp)$/i.test(p) ? 'Imagem' : 'Nota';
+  return `${kind} · estava em ${dirname(p).split('/').join(' / ') || 'raiz'}`;
+}
+
 function TrashPanel(props: {
   items: TrashItem[];
   onRestore: (it: TrashItem) => void;
@@ -599,7 +623,7 @@ function TrashPanel(props: {
             <div className="trash-info">
               <strong>{noteTitle(it.originalPath)}</strong>
               <span className="muted small">
-                {it.kind === 'dir' ? 'Pasta' : /\.(png|jpe?g|webp|gif|bmp)$/i.test(it.originalPath) ? 'Imagem' : 'Nota'} · estava em {dirname(it.originalPath).split('/').join(' / ') || 'raiz'} · excluída em{' '}
+                {trashKind(it)} · excluído em{' '}
                 {formatDate(it.deletedAt)} às {formatTime(it.deletedAt)}
               </span>
             </div>

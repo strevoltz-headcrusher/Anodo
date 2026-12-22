@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Hit } from '../lib/search';
+import type { SearchHit } from '../lib/useVault';
 
 interface Props {
-  search: (q: string) => Hit[];
-  onOpen: (path: string) => void;
+  search: (q: string) => SearchHit[];
+  onOpen: (hit: SearchHit, query: string) => void;
   onClose: () => void;
 }
 
-/** Busca em tudo (Ctrl+K): títulos e conteúdo de todas as notas. */
+/** Busca em tudo (Ctrl+K): notas, cartões de comando e o texto dentro dos arquivos. */
 export function SearchPalette({ search, onOpen, onClose }: Props) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -26,7 +26,7 @@ export function SearchPalette({ search, onOpen, onClose }: Props) {
         <input
           ref={input}
           className="palette-input"
-          placeholder="Buscar em todas as notas…"
+          placeholder="Buscar em notas, cartões e arquivos…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -39,15 +39,15 @@ export function SearchPalette({ search, onOpen, onClose }: Props) {
               e.preventDefault();
               setActive((a) => Math.max(a - 1, 0));
             }
-            if (e.key === 'Enter' && hits[active]) onOpen(hits[active].path);
+            if (e.key === 'Enter' && hits[active]) onOpen(hits[active], q);
           }}
         />
         <ul className="palette-list" ref={list}>
           {hits.map((h, i) => (
             <li key={h.path}>
-              <button className={i === active ? 'active' : ''} onMouseEnter={() => setActive(i)} onClick={() => onOpen(h.path)}>
+              <button className={i === active ? 'active' : ''} onMouseEnter={() => setActive(i)} onClick={() => onOpen(h, q)}>
                 <strong>{h.title}</strong>
-                <span className="muted small">{h.path}</span>
+                <span className="muted small">{h.where ?? h.path}</span>
                 <span className="small">{h.snippet}</span>
               </button>
             </li>

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { copyRich, copyText, urlToDataUrl } from '../lib/clipboard';
-import { signatureHtml, type Signature } from '../lib/templates';
+import { copyRich, copyText } from '../lib/clipboard';
+import { emailSignature, signatureLogo } from '../lib/signatureEmail';
+import type { Signature } from '../lib/templates';
 import { SIGNATURES_DIR, type Vault } from '../lib/useVault';
 import { freePath } from '../lib/vault';
-import defaultLogo from '../assets/logo-am-branco.png';
 
 interface Props {
   vault: Vault;
@@ -14,9 +14,7 @@ export function SignaturesView({ vault, notify }: Props) {
   const { signatures, theme } = vault;
   const [editing, setEditing] = useState<Signature | null>(null);
 
-  // Sem logo para fundo claro, vai o do menu sobre a cor da marca, igual à prévia.
-  const onBrand = !theme.logoLight;
-  const logo = theme.logoLight ?? theme.logoDark ?? defaultLogo;
+  const { url: logo, onBrand } = signatureLogo(theme);
   const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
   const copyPlain = async (s: Signature) => {
@@ -29,10 +27,20 @@ export function SignaturesView({ vault, notify }: Props) {
   };
   const copyEmail = async (s: Signature) => {
     try {
-      await copyRich(signatureHtml(s, s.withLogo ? await urlToDataUrl(logo) : null, theme.primary, onBrand), s.text);
+      await copyRich(await emailSignature(s, theme), s.text);
       notify('Assinatura copiada com formatação para e-mail');
     } catch (e) {
       notify(`Não foi possível copiar: ${errText(e)}`);
+    }
+  };
+
+  const remove = async (s: Signature) => {
+    try {
+      await vault.discard(s.path);
+      if (editing?.path === s.path) setEditing(null);
+      notify(`Assinatura "${s.name}" foi para a Lixeira`);
+    } catch (e) {
+      notify(`Não foi possível excluir: ${errText(e)}`);
     }
   };
 
@@ -101,6 +109,9 @@ export function SignaturesView({ vault, notify }: Props) {
                 <span className="spacer" />
                 <button className="ghost small" onClick={() => setEditing(s)}>
                   Editar
+                </button>
+                <button className="ghost small danger-text" onClick={() => void remove(s)}>
+                  Excluir
                 </button>
               </div>
               <div className="sig-preview">

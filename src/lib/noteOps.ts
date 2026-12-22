@@ -1,5 +1,6 @@
 import { TRASH_PREFIX, basename, dirname, joinPath, type Entry, type Storage } from './storage';
-import { APP_DIR, freePath, noteTitle, safeFileName } from './vault';
+import { LIBRARY_META_DIR, metaPath } from './library';
+import { APP_DIR, freePath, isNote, noteTitle, safeFileName } from './vault';
 import { historyDir, moveHistory, moveHistoryTo, saveFileVersion } from './history';
 
 // Operações de organização: título/nome, mover, duplicar, Lixeira e favoritas.
@@ -118,14 +119,15 @@ const isCompanion = (p: string) => /\.(anodo\.json|original\.[a-z0-9]+)$/i.test(
  */
 export async function moveToTrash(storage: Storage, path: string, now = new Date(), companions: string[] = []): Promise<string> {
   const own = path === APP_DIR || path.startsWith(APP_DIR + '/');
-  if (own && !/^\.anodo\/(modelos|assinaturas)\/[^/]+$/.test(path)) throw new Error('Esta pasta é do próprio Ânodo.');
+  if (own && !/^\.anodo\/(modelos|assinaturas|comandos)\/[^/]+$/.test(path)) throw new Error('Esta pasta é do próprio Ânodo.');
   const kind = (await storage.list()).some((e) => e.path === path && e.kind === 'dir') ? 'p' : 'n';
   const suffix = `-${kind}${path.split('/').length}`;
   let t = now.getTime();
   while (await storage.exists(TRASH_PREFIX + trashStamp(new Date(t)) + suffix)) t++;
   const bucket = `${TRASH_PREFIX}${trashStamp(new Date(t))}${suffix}`;
   const target = `${bucket}/${path}`;
-  if (kind === 'n') await saveFileVersion(storage, path, now).catch(() => null);
+  // Histórico é só de texto: PDF ou imagem não vira versão.
+  if (kind === 'n' && isNote(path)) await saveFileVersion(storage, path, now).catch(() => null);
   await storage.rename(path, target);
   await moveHistoryTo(storage, path, `${bucket}/${TRASH_HISTORY}/${path}`);
   for (const c of companions) if (c !== path && (await storage.exists(c))) await storage.rename(c, `${bucket}/${c}`);
@@ -153,6 +155,7 @@ export function listTrash(entries: Entry[]): TrashItem[] {
     const parts = rest.slice(i + 1).split('/');
     if (!info || parts.length < info.depth) continue;
     const originalPath = parts.slice(0, info.depth).join('/');
+    if (`${parts.join('/')}/`.startsWith(LIBRARY_META_DIR)) continue; // dados de um arquivo da biblioteca, que está no mesmo balde
     const cur = seen.get(name);
     if (cur && !(isCompanion(cur.originalPath) && !isCompanion(originalPath))) continue;
     seen.set(name, { bucket: TRASH_PREFIX + name, originalPath, kind: info.kind, deletedAt: info.at });
@@ -160,10 +163,17 @@ export function listTrash(entries: Entry[]): TrashItem[] {
   return [...seen.values()].sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime());
 }
 
+/** "Manual.pdf" ocupado -> "Manual 2.pdf" (a extensão continua no fim). */
+function freeRestoreTarget(storage: Storage, item: TrashItem): Promise<string> {
+  const name = basename(item.originalPath);
+  const e = item.kind === 'file' ? (/\.[a-z0-9]+$/i.exec(name)?.[0] ?? '') : '';
+  return freePath(storage, dirname(item.originalPath), name.slice(0, name.length - e.length), e);
+}
+
 /** Devolve ao lugar de origem (ou ao lado, se já existir algo com o mesmo nome). */
 export async function restoreFromTrash(storage: Storage, item: TrashItem): Promise<string> {
   const target = (await storage.exists(item.originalPath))
-    ? await freeTarget(storage, dirname(item.originalPath), basename(item.originalPath))
+    ? await freeRestoreTarget(storage, item)
     : item.originalPath;
   await storage.rename(`${item.bucket}/${item.originalPath}`, target);
   const hist = `${item.bucket}/${TRASH_HISTORY}/${item.originalPath}`;
@@ -176,8 +186,10 @@ export async function restoreFromTrash(storage: Storage, item: TrashItem): Promi
     } else await storage.rename(hist, historyDir(target));
   }
   // O que foi junto (original e edição de uma imagem) volta para o mesmo lugar.
+  const meta = `${item.bucket}/${metaPath(item.originalPath)}`;
   for (const e of await storage.listUnder(item.bucket)) {
-    const rel = e.path.slice(item.bucket.length + 1);
+    // Os dados de um arquivo da biblioteca seguem o nome com que ele voltou.
+    const rel = e.path === meta ? metaPath(target) : e.path.slice(item.bucket.length + 1);
     if (e.kind !== 'file' || rel.split('/')[0] === TRASH_HISTORY) continue;
     if (!(await storage.exists(rel))) await storage.rename(e.path, rel);
   }

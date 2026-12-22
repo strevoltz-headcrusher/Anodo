@@ -1,6 +1,6 @@
 [package]
 name = "anodo"
-version = "0.3.0"
+version = "0.4.0"
 description = "Ânodo: notas, modelos, agenda e artefatos"
 authors = ["AM TECH"]
 edition = "2021"
@@ -22,6 +22,7 @@ walkdir = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 base64 = "0.22"
+open = { version = "5", features = ["shellexecute-on-windows"] }
 
 [target.'cfg(windows)'.dependencies]
 xcap = "0.7"

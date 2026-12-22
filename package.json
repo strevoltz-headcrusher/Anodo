@@ -1,7 +1,7 @@
 {
   "name": "anodo",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Ânodo: notas, modelos, agenda e artefatos (AM TECH)",
   "scripts": {
@@ -26,12 +26,15 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tiptap-markdown": "^0.9.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

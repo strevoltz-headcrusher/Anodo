@@ -29,6 +29,11 @@ export class SearchIndex {
     this.docs.delete(path);
   }
 
+  /** Notas cujo texto atende a uma condição (ex.: aponta para um artefato). */
+  filter(test: (text: string) => boolean): { path: string; title: string }[] {
+    return [...this.docs.values()].filter((d) => test(d.text)).map(({ path, title }) => ({ path, title }));
+  }
+
   get size() {
     return this.docs.size;
   }

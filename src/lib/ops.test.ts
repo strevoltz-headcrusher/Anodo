@@ -11,7 +11,7 @@ import {
   restoreFromTrash,
   retitleNote,
 } from './noteOps';
-import { STARTER_FILES } from './seed';
+import { STARTER_FILES, STARTER_VERSION } from './seed';
 import { ensureStarters, fingerprint, normalizeStarter } from './starter';
 
 const at = new Date(2026, 11, 10, 9, 30, 0, 5);
@@ -124,9 +124,9 @@ usos: 0
 describe('exemplos iniciais', () => {
   it('pasta nova recebe todos os exemplos', async () => {
     const s = new MemoryStorage();
-    expect(await ensureStarters(s, true)).toBe(0);
+    expect((await ensureStarters(s, true)).replaced).toBe(0);
     for (const p of Object.keys(STARTER_FILES)) expect(await s.exists(p)).toBe(true);
-    expect(await s.read('.anodo/versao-exemplos.txt')).toBe('2\n');
+    expect(await s.read('.anodo/versao-exemplos.txt')).toBe(`${STARTER_VERSION}\n`);
   });
 
   it('troca exemplo antigo intacto (mesmo usado) e preserva o editado', async () => {
@@ -136,11 +136,11 @@ describe('exemplos iniciais', () => {
       '.anodo/modelos/Bom dia (equipe).md': used,
       '.anodo/modelos/Meu.md': LEGACY_BOM_DIA.replace('pessoal', 'time'),
     });
-    expect(await ensureStarters(s, false)).toBe(1);
+    expect((await ensureStarters(s, false)).replaced).toBe(1);
     expect(await s.read('.anodo/modelos/Bom dia (equipe).md')).toBe(STARTER_FILES['.anodo/modelos/Bom dia (equipe).md']);
     expect(await s.exists('.anodo/modelos/Meu.md')).toBe(true);
     expect(listTrash(await s.list())).toHaveLength(1);
     // Segunda abertura: nada muda.
-    expect(await ensureStarters(s, false)).toBe(0);
+    expect((await ensureStarters(s, false)).replaced).toBe(0);
   });
 });

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { copyText } from '../lib/clipboard';
+import { copyRich, copyText } from '../lib/clipboard';
+import { emailSignature } from '../lib/signatureEmail';
 import { KEYWORD_GUIDE, TYPE_LABEL, fieldLabel, initialValues, missingRequired, renderTemplate, templateFields } from '../lib/keywords';
 import { FieldInput } from './FieldInput';
 import { ConfirmDialog } from './Dialogs';
 import { KeywordHelp } from './KeywordHelp';
 import type { ExampleTemplate } from '../lib/keywordHelp';
-import type { Template } from '../lib/templates';
+import { SIGNATURE_SLOT, emailBody, type Template } from '../lib/templates';
 import { TEMPLATES_DIR, type Vault } from '../lib/useVault';
 import { createNote, freePath } from '../lib/vault';
 import { appendToDiary } from '../lib/diary';
@@ -55,6 +56,23 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
     await copyText(result);
     await countUse(current);
     notify('Texto copiado');
+  };
+
+  /** Com formatação e a assinatura escolhida (com logo, se ela tiver). */
+  const doEmail = async () => {
+    if (!current) return;
+    const text = renderTemplate(current.body, values, new Date(), SIGNATURE_SLOT);
+    const mail = emailBody(text, sig, sig ? await emailSignature(sig, vault.theme) : '');
+    await copyRich(mail.html, mail.plain);
+    await countUse(current);
+    notify(sig ? `Copiado para e-mail com a assinatura "${sig.name}"` : 'Copiado para e-mail');
+  };
+
+  const remove = async () => {
+    if (!current) return;
+    await vault.discard(current.path);
+    setSelected(null);
+    notify(`Modelo "${current.name}" foi para a Lixeira`);
   };
 
   const doDiary = async () => {
@@ -135,6 +153,9 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
                 <button className="ghost small" onClick={() => setEditing(current)}>
                   Editar modelo
                 </button>
+                <button className="ghost small danger-text" onClick={() => run(remove)}>
+                  Excluir
+                </button>
               </div>
               {fields.length ? (
                 <div className="grid-2">
@@ -175,6 +196,9 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
               <div className="actions">
                 <button className="primary" disabled={blocked} onClick={() => run(doCopy)} title="Ctrl+Enter">
                   Copiar
+                </button>
+                <button disabled={blocked} onClick={() => run(doEmail)} title="Cola no e-mail já com a assinatura escolhida acima">
+                  Copiar para e-mail
                 </button>
                 <button disabled={blocked} onClick={() => run(doDiary)}>Copiar e salvar na nota do dia</button>
                 <button disabled={blocked} onClick={() => run(doNote)}>Criar nota com este texto</button>
