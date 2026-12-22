@@ -9,6 +9,7 @@ import type { Template } from '../lib/templates';
 import { TEMPLATES_DIR, type Vault } from '../lib/useVault';
 import { createNote, freePath } from '../lib/vault';
 import { appendToDiary } from '../lib/diary';
+import { fold } from '../lib/search';
 
 interface Props {
   vault: Vault;
@@ -28,19 +29,26 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
   const defaultSig = signatures.find((s) => s.isDefault) ?? signatures[0];
   const sig = signatures.find((s) => s.path === sigPath) ?? defaultSig;
 
-  const fields = useMemo(() => (current ? templateFields(current.body) : []), [current]);
-  useEffect(() => setValues(initialValues(fields)), [fields]);
+  // Só recomeça o formulário ao trocar de modelo (ou de texto do modelo). A lista é relida
+  // a cada 30 segundos e ao voltar para a janela, e isso não pode apagar o que já foi preenchido.
+  const body = current?.body ?? '';
+  const fields = useMemo(() => templateFields(body), [body]);
+  useEffect(() => setValues(initialValues(fields)), [fields, current?.path]);
 
   const result = current ? renderTemplate(current.body, values, new Date(), sig?.text ?? '') : '';
   const missing = missingRequired(fields, values);
   const blocked = missing.length > 0;
 
   const visible = templates.filter((t) => {
-    const q = filter.trim().toLowerCase();
-    return !q || t.name.toLowerCase().includes(q) || t.shortcut.toLowerCase().includes(q);
+    const q = fold(filter.trim());
+    return !q || fold(t.name).includes(q) || fold(t.shortcut).includes(q);
   });
 
-  const countUse = async (t: Template) => vault.saveTemplate({ ...t, uses: t.uses + 1 });
+  const countUse = async (t: Template) => {
+    setSelected(t.path); // a ordem por uso pode mudar: continua no mesmo modelo
+    await vault.saveTemplate({ ...t, uses: t.uses + 1 });
+  };
+  const run = (fn: () => Promise<void>) => void fn().catch((e) => notify(`Não deu certo: ${String(e instanceof Error ? e.message : e)}`));
 
   const doCopy = async () => {
     if (!current) return;
@@ -137,7 +145,7 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
                       autoFocus={i === 0}
                       value={values[f.name] ?? ''}
                       onChange={(v) => setValues((s) => ({ ...s, [f.name]: v }))}
-                      onSubmit={() => !blocked && void doCopy()}
+                      onSubmit={() => !blocked && run(doCopy)}
                     />
                   ))}
                 </div>
@@ -165,11 +173,11 @@ export function TemplatesView({ vault, onOpenNote, notify }: Props) {
               </div>
               <pre className="result">{result}</pre>
               <div className="actions">
-                <button className="primary" disabled={blocked} onClick={() => void doCopy()} title="Ctrl+Enter">
+                <button className="primary" disabled={blocked} onClick={() => run(doCopy)} title="Ctrl+Enter">
                   Copiar
                 </button>
-                <button disabled={blocked} onClick={() => void doDiary()}>Copiar e salvar na nota do dia</button>
-                <button disabled={blocked} onClick={() => void doNote()}>Criar nota com este texto</button>
+                <button disabled={blocked} onClick={() => run(doDiary)}>Copiar e salvar na nota do dia</button>
+                <button disabled={blocked} onClick={() => run(doNote)}>Criar nota com este texto</button>
               </div>
             </div>
           </section>

@@ -36,20 +36,23 @@ export async function retitleNote(storage: Storage, path: string, newTitle: stri
     }
   }
   if (target !== path) {
-    if (target.toLowerCase() === path.toLowerCase()) {
-      // No Windows "nota.md" e "Nota.md" são o mesmo arquivo: troca em dois passos.
-      const tmp = `${path}.renomeando`;
-      await storage.rename(path, tmp);
-      await storage.rename(tmp, target);
-      const htmp = `${historyDir(path)}.renomeando`;
-      await moveHistoryTo(storage, path, htmp);
-      if (await storage.exists(htmp)) await storage.rename(htmp, historyDir(target));
-    } else {
+    if (target.toLowerCase() === path.toLowerCase()) await renameCase(storage, path, target);
+    else {
       await storage.rename(path, target);
       await moveHistory(storage, path, target);
     }
   }
   return target;
+}
+
+/** No Windows "nota.md" e "Nota.md" são o mesmo arquivo: troca em dois passos (e o histórico junto). */
+async function renameCase(storage: Storage, path: string, target: string): Promise<void> {
+  const tmp = `${path}.renomeando`;
+  await storage.rename(path, tmp);
+  await storage.rename(tmp, target);
+  const htmp = `${historyDir(path)}.renomeando`;
+  await moveHistoryTo(storage, path, htmp);
+  if (await storage.exists(htmp)) await storage.rename(htmp, historyDir(target));
 }
 
 /** Move nota ou pasta para outra pasta (sem sobrescrever). */
@@ -67,7 +70,12 @@ export async function moveItem(storage: Storage, path: string, destDir: string):
 export async function renameFolder(storage: Storage, path: string, newName: string): Promise<string> {
   const name = safeFileName(newName);
   if (name === basename(path)) return path;
-  const target = await freeTarget(storage, dirname(path), name);
+  if (name.toLowerCase() === basename(path).toLowerCase()) {
+    const same = joinPath(dirname(path), name);
+    await renameCase(storage, path, same);
+    return same;
+  }
+  const target = await freePath(storage, dirname(path), name, '');
   await storage.rename(path, target);
   await moveHistory(storage, path, target);
   return target;

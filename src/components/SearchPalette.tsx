@@ -16,6 +16,9 @@ export function SearchPalette({ search, onOpen, onClose }: Props) {
 
   useEffect(() => input.current?.focus(), []);
   useEffect(() => setActive(0), [q]);
+  // Com as setas, a lista acompanha o item marcado.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => list.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' }), [active]);
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -30,7 +33,7 @@ export function SearchPalette({ search, onOpen, onClose }: Props) {
             if (e.key === 'Escape') onClose();
             if (e.key === 'ArrowDown') {
               e.preventDefault();
-              setActive((a) => Math.min(a + 1, hits.length - 1));
+              setActive((a) => Math.max(0, Math.min(a + 1, hits.length - 1)));
             }
             if (e.key === 'ArrowUp') {
               e.preventDefault();
@@ -39,7 +42,7 @@ export function SearchPalette({ search, onOpen, onClose }: Props) {
             if (e.key === 'Enter' && hits[active]) onOpen(hits[active].path);
           }}
         />
-        <ul className="palette-list">
+        <ul className="palette-list" ref={list}>
           {hits.map((h, i) => (
             <li key={h.path}>
               <button className={i === active ? 'active' : ''} onMouseEnter={() => setActive(i)} onClick={() => onOpen(h.path)}>

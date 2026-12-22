@@ -4,6 +4,7 @@ import { listGallery, listPhoneInbox, readMeta } from '../lib/captures';
 import { dayLabel } from '../lib/history';
 import type { Vault } from '../lib/useVault';
 import { basename } from '../lib/storage';
+import { fold } from '../lib/search';
 import { Icon } from './icons';
 
 interface Props {
@@ -25,6 +26,7 @@ export function Thumb({ path, alt }: { path: string; alt: string }) {
   useEffect(() => onImageChange((p) => p === path && setRev((r) => r + 1)), [path]);
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     imageUrl(path)
       .then((u) => alive && setUrl(u))
       .catch(() => alive && setFailed(true));
@@ -59,8 +61,8 @@ export function GalleryView({ vault, desktop, onCapture, onOpenImage, onEdit, on
     };
   }, [items, vault.storage]);
 
-  const term = q.trim().toLowerCase();
-  const shown = term ? items.filter((it) => (captions[it.png] ?? '').toLowerCase().includes(term)) : items;
+  const term = fold(q.trim());
+  const shown = term ? items.filter((it) => fold(captions[it.png] ?? '').includes(term)) : items;
   const groups = useMemo(() => {
     const g: { label: string; items: typeof shown }[] = [];
     for (const it of shown) {

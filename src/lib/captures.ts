@@ -114,7 +114,7 @@ export function srcToPath(src: string): string | null {
  */
 export function removeImageFromNote(text: string, png: string): string {
   const img = `!\\[[^\\]]*\\]\\(/?${escRe(png)}\\)`;
-  const block = new RegExp(`(^|\\n)## \\d{2}:\\d{2} · Captura\\n\\n${img}(\\n\\n\\*[^\\n]*\\*)?\\n*(?=\\n## |$)`, 'g');
+  const block = new RegExp(`(^|\\n)## \\d{2}:\\d{2} · (?:Captura|Foto do celular)\\n\\n${img}(\\n\\n\\*[^\\n]*\\*)?\\n*(?=\\n## |$)`, 'g');
   let out = text.replace(block, '$1');
   out = out.replace(new RegExp(`${img}(\\n\\n\\*[^\\n]*\\*)?\\n?`, 'g'), '');
   return out.replace(/\n{3,}/g, '\n\n');

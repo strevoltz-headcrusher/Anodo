@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { fold } from '../lib/search';
 
 /** Janela simples no centro da tela. Esc fecha. */
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -62,7 +63,7 @@ export function FolderPicker(props: { folders: string[]; exclude?: string; onPic
   const [q, setQ] = useState('');
   const list = ['', ...props.folders]
     .filter((d) => !props.exclude || !(d === props.exclude || d.startsWith(props.exclude + '/')))
-    .filter((d) => d.toLowerCase().includes(q.toLowerCase()));
+    .filter((d) => fold(d).includes(fold(q)));
   return (
     <Modal title="Mover para…" onClose={props.onClose}>
       <input className="modal-search" autoFocus placeholder="Filtrar pastas" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filtrar pastas" />

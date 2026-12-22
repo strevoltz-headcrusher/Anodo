@@ -92,15 +92,20 @@ export function serializeSignature(s: Signature): string {
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Versão com logo, para colar no e-mail (Outlook, Gmail). */
-export function signatureHtml(sig: Signature, logoDataUrl: string | null, color: string): string {
+/**
+ * Versão com logo, para colar no e-mail (Outlook, Gmail). `logoOnBrand`: o logo é o de
+ * fundo escuro, então vai sobre a cor da marca (branco no branco não apareceria).
+ */
+export function signatureHtml(sig: Signature, logoDataUrl: string | null, color: string, logoOnBrand = false): string {
   const lines = sig.text.split(/\r?\n/).map(escapeHtml);
   const textHtml = lines
     .map((l, i) => (i === 0 ? `<strong style="color:${color}">${l}</strong>` : `<span style="color:#5A6678">${l}</span>`))
     .join('<br>');
   const logo =
     sig.withLogo && logoDataUrl
-      ? `<td style="padding-right:12px;vertical-align:middle"><img src="${logoDataUrl}" alt="" height="48"></td>`
+      ? logoOnBrand
+        ? `<td bgcolor="${color}" style="background:${color};padding:8px 10px;vertical-align:middle"><img src="${logoDataUrl}" alt="" height="32"></td><td width="12"></td>`
+        : `<td style="padding-right:12px;vertical-align:middle"><img src="${logoDataUrl}" alt="" height="48"></td>`
       : '';
   return `<table cellpadding="0" cellspacing="0" style="font-family:Segoe UI,Arial,sans-serif;font-size:13px;line-height:1.4"><tr>${logo}<td style="vertical-align:middle">${textHtml}</td></tr></table>`;
 }

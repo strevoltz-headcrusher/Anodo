@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { dirname } from '../lib/storage';
 import { useAutosave } from '../lib/useAutosave';
 import { useHistory } from '../lib/useHistory';
-import { saveFileVersion, type Version } from '../lib/history';
+import { saveFileVersion, saveVersion, type Version } from '../lib/history';
 import type { Vault } from '../lib/useVault';
 import {
   deleteForever,
@@ -15,7 +15,7 @@ import {
   retitleNote,
   type TrashItem,
 } from '../lib/noteOps';
-import { diaryDateOf, diaryPath, formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
+import { TREE_HIDDEN, diaryDateOf, diaryPath, formatDate, formatTime, freePath, isHidden, noteTitle } from '../lib/vault';
 import { diaryDays, ensureDiary } from '../lib/diary';
 import { DiaryNav } from './DiaryNav';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
@@ -31,6 +31,8 @@ interface Props {
   /** Nota recém-criada: já posiciona o cursor no título. */
   focusTitle: boolean;
   onOpen: (path: string | null) => void;
+  /** A nota aberta mudou de caminho (renomeada, movida) ou foi excluída: não troca de tela. */
+  onMoved: (path: string | null) => void;
   onNewNote: (dir: string) => void;
   onImport: () => void;
   onOpenDiary: () => void;
@@ -48,18 +50,27 @@ type DialogState =
   | { kind: 'empty-trash' }
   | { kind: 'delete-forever'; item: TrashItem };
 
+const isUnder = (p: string, dir: string) => p === dir || p.startsWith(dir + '/');
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
-export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onImport, onOpenDiary, canImport, notify, onCapture }: Props) {
+export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewNote, onImport, onOpenDiary, canImport, notify, onCapture }: Props) {
   const [content, setContent] = useState<string | null>(null);
-  const [rev, setRev] = useState(0); // força recarregar o editor quando o arquivo muda por fora
+  const [rev, setRev] = useState(0); // força recarregar o editor (outra nota, ou o arquivo mudou por fora)
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dir, setDir] = useState('');
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [dialog, setDialog] = useState<DialogState>({ kind: 'none' });
   const [showTrash, setShowTrash] = useState(false);
-  const { state, change, flush } = useAutosave(vault.storage, openPath, vault.updateIndex);
   const { storage } = vault;
+  const { state, saver } = useAutosave(storage, openPath, {
+    onSaved: vault.updateIndex,
+    onConflict: async (path, disk) => {
+      await saveVersion(storage, path, disk);
+      if (path === openPathRef.current) setHistoryKey((k) => k + 1);
+      notify(`"${noteTitle(path)}" também mudou em outro lugar. A outra versão ficou guardada no Histórico.`);
+    },
+  });
+  const flush = useCallback(() => saver.flush(), [saver]);
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -72,10 +83,33 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
   });
   const currentText = useCallback(() => latestText.current, []);
   const editorApi = useRef<EditorApi | null>(null);
+  /** Nota que já está carregada no editor. */
+  const loadedPath = useRef<string | null>(null);
+
+  /** Coloca no editor um texto que acabou de vir do disco. */
+  const showText = useCallback(
+    (path: string, t: string) => {
+      latestText.current = t;
+      loadedPath.current = path;
+      saver.loaded(path, t);
+      history.loaded(path, t);
+      setContent(t);
+      setRev((r) => r + 1);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [saver],
+  );
 
   // Carrega a nota escolhida.
   useEffect(() => {
+    if (openPath && openPath === loadedPath.current) {
+      // Só mudou de nome ou de pasta: o editor continua como está, com o cursor no lugar.
+      setDir(dirname(openPath));
+      if (document.activeElement !== titleRef.current) setTitle(noteTitle(openPath));
+      return;
+    }
     let alive = true;
+    loadedPath.current = null;
     setContent(null);
     setLoadError(null);
     setTitle(openPath ? noteTitle(openPath) : '');
@@ -83,13 +117,13 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     if (!openPath) return;
     setShowTrash(false);
     setDir(dirname(openPath));
-    storage
-      .read(openPath)
+    // Se ainda houver algo desta nota esperando para gravar, grava antes de ler.
+    saver
+      .flush()
+      .then(() => storage.read(openPath))
       .then((t) => {
         if (!alive) return;
-        latestText.current = t;
-        history.loaded(openPath, t);
-        setContent(t);
+        showText(openPath, t);
       })
       .catch((e) => alive && setLoadError(String(e)));
     return () => {
@@ -102,10 +136,26 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     if (focusTitle && openPath) window.setTimeout(() => titleRef.current?.select(), 80);
   }, [focusTitle, openPath]);
 
+  // A pasta foi relida: se a nota aberta mudou em outro PC, mostra o texto novo (o que estava aqui vai para o Histórico).
+  useEffect(() => {
+    if (!openPath || loadedPath.current !== openPath) return;
+    void saver.checkExternal(openPath).then(async (disk) => {
+      if (disk === null || openPathRef.current !== openPath) return;
+      const before = latestText.current;
+      await history.flush();
+      await saveVersion(storage, openPath, before).catch(() => null);
+      if (openPathRef.current !== openPath || latestText.current !== before) return; // voltou a digitar: vale o que está na tela
+      showText(openPath, disk);
+      vault.updateIndex(openPath, disk);
+      notify('Esta nota mudou em outro lugar e foi atualizada. A versão anterior está no Histórico.');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vault.entries]);
+
   const folders = useMemo(
     () =>
       vault.entries
-        .filter((e) => e.kind === 'dir' && !isHidden(e.path))
+        .filter((e) => e.kind === 'dir' && !isHidden(e.path) && !TREE_HIDDEN.includes(e.path.split('/')[0]))
         .map((e) => e.path)
         .sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [vault.entries],
@@ -124,27 +174,47 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     })();
   const isDir = (p: string) => vault.entries.some((e) => e.path === p && e.kind === 'dir');
 
+  // Uma mudança de caminho por vez. Se a pessoa clicou em Excluir enquanto o título novo ainda
+  // estava sendo aplicado, a segunda operação já usa o nome novo.
+  const moves = useRef<{ from: string; to: string | null }[]>([]);
+  const moveQueue = useRef<Promise<unknown>>(Promise.resolve());
+
   /** Operação que muda caminhos: grava antes; depois acerta favoritas e a nota aberta. */
-  const relocate = useCallback(
-    async (from: string, op: () => Promise<string | null>, message?: string): Promise<string | null> => {
+  const relocate = (asked: string, op: (path: string) => Promise<string | null>, message?: string): Promise<string | null> => {
+    const seen = moves.current.length;
+    const job = moveQueue.current.then(async () => {
+      let from: string | null = asked;
+      for (const m of moves.current.slice(seen)) if (from !== null && isUnder(from, m.from)) from = m.to === null ? null : m.to + from.slice(m.from.length);
+      if (from === null) return null;
+      const src = from;
       try {
         await flush();
         await history.flush();
-        const to = await op();
-        await vault.remapAfter(from, to);
-        if (openPath && (openPath === from || openPath.startsWith(from + '/'))) {
-          onOpen(to ? to + openPath.slice(from.length) : null);
+        history.pause(true);
+        const to = await saver.relocate(src, () => op(src));
+        history.moved(src, to);
+        moves.current.push({ from: src, to });
+        await vault.remapAfter(src, to);
+        const open = openPathRef.current;
+        if (to !== src && open && isUnder(open, src)) {
+          const next = to === null ? null : to + open.slice(src.length);
+          if (loadedPath.current === open) loadedPath.current = next;
+          onMoved(next);
         }
+        if (to !== null) setDialog((d) => ('path' in d && isUnder(d.path, src) ? { ...d, path: to + d.path.slice(src.length) } : d));
         await vault.refresh();
         if (message) notify(message);
         return to;
       } catch (e) {
         notify(errText(e));
         return null;
+      } finally {
+        history.pause(false);
       }
-    },
-    [flush, history, vault, openPath, onOpen, notify],
-  );
+    });
+    moveQueue.current = job;
+    return job;
+  };
 
   // Quem grava nesta nota por fora (ex.: salvar captura) avisa antes e depois.
   useEffect(() => {
@@ -157,26 +227,23 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
       },
       reload: async () => {
         const t = await storage.read(path);
-        latestText.current = t;
-        history.loaded(path, t);
+        showText(path, t);
         vault.updateIndex(path, t);
-        setContent(t);
-        setRev((r) => r + 1);
       },
       insertImage: (png, alt) => editorApi.current?.insertImage(png, alt),
     };
     return () => {
       if (activeNote.current?.path === path) activeNote.current = null;
     };
-  }, [openPath, content === null, flush, storage, history, vault]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openPath, content === null, flush, storage, showText, vault]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEdit = useCallback(
     (text: string) => {
       latestText.current = text;
-      change(text);
+      saver.change(text);
       history.edited(text);
     },
-    [change, history],
+    [saver, history],
   );
 
   /** Volta a nota para uma versão antiga. A de agora vira uma versão antes, então nada se perde. */
@@ -187,11 +254,8 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
       await history.flush();
       await saveFileVersion(storage, openPath);
       await storage.write(openPath, text);
-      history.loaded(openPath, text);
-      latestText.current = text;
+      showText(openPath, text);
       vault.updateIndex(openPath, text);
-      setContent(text);
-      setRev((r) => r + 1);
       setHistoryKey((k) => k + 1);
       notify(`Versão das ${formatTime(v.at)} restaurada. A anterior ficou guardada no histórico.`);
     } catch (e) {
@@ -202,20 +266,17 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
   const toTrash = (path: string) =>
     void relocate(
       path,
-      async () => {
-        await moveToTrash(storage, path);
+      async (p) => {
+        await moveToTrash(storage, p);
         return null;
       },
       `"${noteTitle(path)}" foi para a Lixeira`,
     );
 
   const moveTo = (path: string, dest: string) =>
-    void relocate(path, () => moveItem(storage, path, dest), `Movido para ${dest ? dest.split('/').join(' / ') : 'a raiz'}`);
+    void relocate(path, (p) => moveItem(storage, p, dest), `Movido para ${dest ? dest.split('/').join(' / ') : 'a raiz'}`);
 
-  const toggleFavorite = (path: string) => {
-    const fav = vault.favorites.includes(path);
-    void vault.saveFavorites(fav ? vault.favorites.filter((p) => p !== path) : [...vault.favorites, path]);
-  };
+  const toggleFavorite = (path: string) => void vault.toggleFavorite(path).catch((e) => notify(errText(e)));
 
   const run = (fn: () => Promise<void>) => () => void fn().catch((e) => notify(errText(e)));
 
@@ -270,15 +331,16 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
       setTitle(noteTitle(openPath));
       return;
     }
-    const to = await relocate(openPath, () => retitleNote(storage, openPath, t));
-    if (to === openPath) {
-      // Mesmo arquivo (só mudou maiúscula/minúscula): recarrega o "# Título" no editor.
-      setContent(await storage.read(to));
-      setRev((r) => r + 1);
-    } else if (!to) setTitle(noteTitle(openPath));
+    const oldTitle = noteTitle(openPath);
+    const to = await relocate(openPath, (p) => retitleNote(storage, p, t));
+    if (to && loadedPath.current === to) {
+      // O arquivo já tem o "# Título" novo; o editor continua aberto e só troca esse trecho.
+      if (to !== openPath) editorApi.current?.retitle(oldTitle, t);
+      setTitle(noteTitle(to));
+    } else if (!to && openPathRef.current === openPath) setTitle(oldTitle);
   };
 
-  const convertToMd = useCallback(async () => {
+  const convertToMd = async () => {
     if (!openPath) return;
     await flush();
     const text = await storage.read(openPath);
@@ -287,7 +349,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
     await storage.write(target, `# ${noteTitle(openPath)}\n\n\`\`\`\n${text}\n\`\`\`\n`);
     await vault.refresh();
     onOpen(target);
-  }, [openPath, flush, storage, vault, onOpen]);
+  };
 
   const isTxt = openPath?.toLowerCase().endsWith('.txt') ?? false;
   const isFav = openPath ? vault.favorites.includes(openPath) : false;
@@ -417,9 +479,9 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
               notify={notify}
             >
               {isTxt ? (
-                <PlainEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} onConvert={() => void convertToMd()} />
+                <PlainEditor key={rev} initial={content} onChange={onEdit} onConvert={run(convertToMd)} />
               ) : (
-                <MarkdownEditor key={`${openPath}#${rev}`} initial={content} onChange={onEdit} onReady={(api) => (editorApi.current = api)} />
+                <MarkdownEditor key={rev} initial={content} onChange={onEdit} onReady={(api) => (editorApi.current = api)} />
               )}
             </HistoryPanel>
           )}
@@ -449,7 +511,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onNewNote, onIm
           onConfirm={(name) => {
             const path = dialog.path;
             setDialog({ kind: 'none' });
-            void relocate(path, () => renameFolder(storage, path, name)).then((to) => to && dir.startsWith(path) && setDir(to + dir.slice(path.length)));
+            void relocate(path, (p) => renameFolder(storage, p, name)).then((to) => to && dir.startsWith(path) && setDir(to + dir.slice(path.length)));
           }}
         />
       )}

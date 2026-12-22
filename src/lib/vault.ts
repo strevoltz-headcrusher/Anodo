@@ -31,7 +31,7 @@ export interface TreeNode {
 
 /** Monta a árvore de pastas e notas, sem a pasta interna e sem arquivos que não são notas. */
 /** Pastas de imagens: aparecem na Galeria, não na árvore de notas. */
-const TREE_HIDDEN = ['Anexos', 'Entrada do celular'];
+export const TREE_HIDDEN = ['Anexos', 'Entrada do celular'];
 
 export function buildTree(entries: Entry[]): TreeNode {
   const root: TreeNode = { name: '', path: '', kind: 'dir', modified: 0, children: [] };
@@ -81,8 +81,13 @@ export function safeFileName(name: string): string {
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    // Começar com ponto esconderia a nota da árvore (é assim que as pastas internas ficam ocultas).
+    .replace(/^[. ]+/, '')
+    .slice(0, 120)
     .replace(/[. ]+$/, '');
-  return cleaned.slice(0, 120) || 'Sem título';
+  // Nomes que o Windows reserva para dispositivos.
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(cleaned)) return `_${cleaned}`;
+  return cleaned || 'Sem título';
 }
 
 /** Primeiro caminho livre: "Nota.md", "Nota 2.md", "Nota 3.md"... */

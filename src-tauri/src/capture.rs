@@ -63,6 +63,8 @@ pub fn start(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = run_start(&app) {
+            clear_shots(&app);
+            close_overlays(&app);
             BUSY.store(false, Ordering::SeqCst);
             show_main(&app);
             let _ = app.emit_to("main", "captura-erro", e);
@@ -268,20 +270,38 @@ pub fn capture_finish(app: AppHandle, state: tauri::State<'_, SharedCapture>, in
     app.emit_to("main", "captura-pronta", ()).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn capture_cancel(app: AppHandle, state: tauri::State<'_, SharedCapture>) {
-    let was_visible = {
-        let mut st = match state.lock() {
-            Ok(s) => s,
-            Err(e) => e.into_inner(),
-        };
-        st.shots.clear();
-        st.main_was_visible
+/// Esvazia as fotos das telas. Devolve se havia captura em andamento e se a janela principal estava visível.
+fn clear_shots(app: &AppHandle) -> (bool, bool) {
+    let state = app.state::<SharedCapture>();
+    let mut st = match state.lock() {
+        Ok(s) => s,
+        Err(e) => e.into_inner(),
     };
+    let had = !st.shots.is_empty();
+    st.shots.clear();
+    (had, st.main_was_visible)
+}
+
+#[tauri::command]
+pub fn capture_cancel(app: AppHandle) {
+    let (_, was_visible) = clear_shots(&app);
     close_overlays(&app);
     BUSY.store(false, Ordering::SeqCst);
     if was_visible {
         show_main(&app);
+    }
+}
+
+/// Uma tela de recorte foi fechada sem escolher nada. Quando é o próprio Ânodo que
+/// fecha (fim ou cancelamento), as fotos já foram esvaziadas e não há o que fazer.
+pub fn closed_by_user(app: &AppHandle) {
+    let (had, was_visible) = clear_shots(app);
+    if had {
+        close_overlays(app);
+        BUSY.store(false, Ordering::SeqCst);
+        if was_visible {
+            show_main(app);
+        }
     }
 }
 

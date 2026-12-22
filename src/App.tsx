@@ -7,8 +7,7 @@ import { useVault } from './lib/useVault';
 import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf } from './lib/vault';
 import { ensureDiary } from './lib/diary';
 import { PHONE_DIR, extOf, isImagePath, listPhoneInbox } from './lib/captures';
-import { activeNote, pasteImageHandler } from './lib/bus';
-import { applyDesktopPrefs, pickExternalImage, quitApp, readExternalImage, startCapture, takeCapture } from './lib/desktop';
+import { applyDesktopPrefs, pickExternalImage, quitApp, startCapture, takeCapture } from './lib/desktop';
 import { useCaptureCenter } from './components/CaptureCenter';
 import { GalleryView } from './components/GalleryView';
 import { AppearanceView } from './components/AppearanceView';
@@ -120,21 +119,37 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
     if (path) localStorage.setItem(LAST_KEY, path);
   }, []);
 
+  /** Troca o caminho da nota aberta sem mudar de tela (renomear, mover, virada do dia). */
+  const follow = useCallback((path: string | null) => {
+    setOpenPath(path);
+    if (path) localStorage.setItem(LAST_KEY, path);
+  }, []);
+
+  const fail = useCallback((what: string) => (e: unknown) => notify(`${what}: ${String(e instanceof Error ? e.message : e)}`, 6000), [notify]);
+
   const openDiary = useCallback(async () => {
-    const p = await ensureDiary(storage);
-    await vault.refresh();
-    open(p);
-    setView('diario');
-  }, [storage, vault, open]);
+    try {
+      const p = await ensureDiary(storage);
+      await vault.refresh();
+      open(p);
+      setView('diario');
+    } catch (e) {
+      fail('Não foi possível abrir o diário')(e);
+    }
+  }, [storage, vault, open, fail]);
 
   const newNote = useCallback(
     async (dir: string = INBOX_DIR) => {
-      const p = await createNote(storage, dir);
-      await vault.refresh();
-      open(p);
-      setFresh(p);
+      try {
+        const p = await createNote(storage, dir);
+        await vault.refresh();
+        open(p);
+        setFresh(p);
+      } catch (e) {
+        fail('Não foi possível criar a nota')(e);
+      }
     },
-    [storage, vault, open],
+    [storage, vault, open, fail],
   );
 
   const importOld = useCallback(async () => {
@@ -154,7 +169,8 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
 
   // Tela inicial conforme a configuração de Aparência.
   useEffect(() => {
-    if (vault.loading || started.current) return;
+    // Ao ligar o PC o Ânodo pode abrir antes de o Google Drive montar a pasta: espera ela responder.
+    if (vault.loading || vault.error || started.current) return;
     started.current = true;
     const last = localStorage.getItem(LAST_KEY);
     if (vault.theme.openOnStart === 'diario') {
@@ -162,11 +178,13 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
       return;
     }
     // A nota do dia nasce sozinha mesmo quando o app abre em outra tela.
-    void ensureDiary(storage).then(() => vault.refresh());
+    void ensureDiary(storage)
+      .then(() => vault.refresh())
+      .catch(fail('Não foi possível criar a nota do dia'));
     if (vault.theme.openOnStart === 'modelos') setView('modelos');
     else if (vault.theme.openOnStart === 'galeria') setView('capturas');
     else if (vault.theme.openOnStart === 'ultima' && last && vault.entries.some((e) => e.path === last)) open(last);
-  }, [vault.loading, vault.theme.openOnStart, vault.entries, open, openDiary, storage, vault]);
+  }, [vault.loading, vault.error, vault.theme.openOnStart, vault.entries, open, openDiary, storage, vault, fail]);
 
   // Virada do dia com o app aberto: cria a nota nova e, se o diário de ontem estava na tela, passa para ela.
   const openPathRef = useRef(openPath);
@@ -174,18 +192,28 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
   const refresh = vault.refresh;
   const dayRef = useRef(new Date().toDateString());
   useEffect(() => {
+    let turning = false;
     const t = window.setInterval(() => {
       const now = new Date();
-      if (now.toDateString() === dayRef.current) return;
-      dayRef.current = now.toDateString();
-      void ensureDiary(storage, now).then(async (p) => {
-        await refresh();
-        const showing = openPathRef.current;
-        if (showing && diaryDateOf(showing) && showing !== p) open(p);
-      });
+      if (now.toDateString() === dayRef.current || turning) return;
+      turning = true;
+      window.dispatchEvent(new Event('anodo:guardar')); // as tarefas de ontem precisam estar no arquivo
+      window.setTimeout(() => {
+        ensureDiary(storage, now)
+          .then(async (p) => {
+            const yesterday = dayRef.current;
+            dayRef.current = now.toDateString();
+            await refresh();
+            const showing = openPathRef.current;
+            const day = showing ? diaryDateOf(showing) : null;
+            if (day && day.toDateString() === yesterday) follow(p);
+          })
+          .catch(() => undefined) // pasta fora do ar: tenta de novo em 30 s
+          .finally(() => (turning = false));
+      }, 1500);
     }, 30_000);
     return () => window.clearInterval(t);
-  }, [storage, refresh, open]);
+  }, [storage, refresh, follow]);
 
   // Atalhos dentro do app.
   useEffect(() => {
@@ -238,7 +266,6 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
       const { printScreenOk } = await applyDesktopPrefs();
       if (!printScreenOk) notify('O Windows está segurando a tecla Print Screen. Veja Aparência e configurações > Captura e Windows.', 9000);
       const { listen } = await import('@tauri-apps/api/event');
-      const { getCurrentWebview } = await import('@tauri-apps/api/webview');
       const add = (off: () => void) => (alive ? offs.push(off) : off());
       add(
         await listen('captura-pronta', async () => {
@@ -259,26 +286,6 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
           window.setTimeout(() => void quitApp(), 700);
         }),
       );
-      // Arquivo de imagem arrastado para o Ânodo: dentro do texto da nota entra na nota; fora, abre o editor.
-      add(
-        await getCurrentWebview().onDragDropEvent(async (ev) => {
-          if (ev.payload.type !== 'drop') return;
-          const img = ev.payload.paths.find(isImagePath);
-          if (!img) return;
-          try {
-            const { bytes, ext } = await readExternalImage(img);
-            const ratio = window.devicePixelRatio || 1;
-            const el = document.elementFromPoint(ev.payload.position.x / ratio, ev.payload.position.y / ratio);
-            const note = activeNote.current;
-            if (el?.closest('.ProseMirror') && note && pasteImageHandler.current && !captureRef.current.annotating) {
-              const r = await pasteImageHandler.current(new Blob([bytes as BlobPart]), ext);
-              if (r) note.insertImage(r.png, r.alt);
-            } else await captureRef.current.openBytes(bytes, ext);
-          } catch (e) {
-            notify(`Não foi possível abrir a imagem: ${String(e)}`, 6000);
-          }
-        }),
-      );
       // Pasta discreta onde o celular deixa fotos (aparece só na Galeria).
       if (!(await storage.exists(PHONE_DIR))) await storage.mkdir(PHONE_DIR).catch(() => undefined);
     })().catch((e) => notify(`Integração com o Windows incompleta: ${String(e)}`, 8000));
@@ -287,6 +294,30 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
       offs.forEach((off) => off());
     };
   }, [desktop, notify, openImageFile, storage]);
+
+  // Imagem arrastada do Windows: dentro do texto da nota quem cuida é o editor da nota; fora, abre o editor de anotação.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      const handled = e.defaultPrevented;
+      e.preventDefault(); // senão a janela abre o arquivo no lugar do app
+      const f = [...(e.dataTransfer?.files ?? [])].find((x) => isImagePath(x.name));
+      if (handled || !f) return;
+      f.arrayBuffer()
+        .then((b) => captureRef.current.openBytes(new Uint8Array(b), extOf(f.name)))
+        .catch(fail('Não foi possível abrir a imagem'));
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, [fail]);
 
   const goToNote = useCallback(
     async (png: string) => {
@@ -325,10 +356,11 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             vault={vault}
             openPath={openPath}
             onOpen={open}
+            onMoved={follow}
             onNewNote={(d) => void newNote(d)}
             focusTitle={fresh !== null && fresh === openPath}
             notify={notify}
-            onImport={() => void importOld()}
+            onImport={() => void importOld().catch(fail('Não foi possível importar'))}
             onOpenDiary={() => void openDiary()}
             canImport={desktop}
             onCapture={desktop ? doCapture : undefined}

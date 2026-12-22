@@ -372,7 +372,12 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
       const cx = Math.max(0, Math.min(W, x));
       const cy = Math.max(0, Math.min(H, y));
       let r: Rect;
-      if (g.mode === 'new') r = normRect({ x: g.x0, y: g.y0, w: cx - g.x0, h: cy - g.y0 });
+      if (g.mode === 'new') {
+        // Começou a arrastar fora da imagem: vale a partir da borda.
+        const x0 = Math.max(0, Math.min(W, g.x0));
+        const y0 = Math.max(0, Math.min(H, g.y0));
+        r = normRect({ x: x0, y: y0, w: cx - x0, h: cy - y0 });
+      }
       else if (g.mode === 'move') {
         const dx = Math.max(-g.start.x, Math.min(W - g.start.x - g.start.w, x - g.x0));
         const dy = Math.max(-g.start.y, Math.min(H - g.start.y - g.start.h, y - g.y0));
@@ -452,8 +457,17 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
     live.current = d;
   };
 
+  // Como estava o documento ao começar a digitar (para o desfazer e para saber que mudou).
+  const textStart = useRef<{ id: string; text: string; doc: AnnotationDoc } | null>(null);
+  useLayoutEffect(() => {
+    const s = live.current.shapes.find((o) => o.id === editingText);
+    if (s?.kind === 'texto') textStart.current = { id: s.id, text: s.text, doc: clone(live.current) };
+  }, [editingText]);
+
   const finishText = useCallback(() => {
     const id = editingText;
+    const before = textStart.current;
+    textStart.current = null;
     setEditingText(null);
     if (!id) return;
     const s = live.current.shapes.find((o) => o.id === id);
@@ -462,7 +476,12 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
       setDoc(d);
       live.current = d;
       setSelected(null);
-    } else setPast((p) => [...p]); // texto já entrou no documento; o "desfazer" volta para antes de criar a caixa
+    }
+    // Balão que já tinha texto: a mudança entra no desfazer (no balão novo, desfazer volta para antes de criar a caixa).
+    if (before?.id === id && before.text && (s?.kind !== 'texto' || s.text !== before.text)) {
+      setPast((p) => [...p.slice(-199), before.doc]);
+      setFuture([]);
+    }
   }, [editingText]);
 
   // ----- Mudar cor/espessura do selecionado -----
@@ -546,7 +565,7 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.tagName === 'TEXTAREA' || (e.target as HTMLElement)?.tagName === 'INPUT';
-      if (confirmClose || confirmDiscard) return;
+      if (confirmClose || confirmDiscard || busy) return;
       if (e.key === 'Escape') {
         if (editingText) finishText();
         else if (tool === 'recortar') {

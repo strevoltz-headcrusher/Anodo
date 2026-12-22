@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { copyRich, copyText } from '../lib/clipboard';
+import { copyRich, copyText, urlToDataUrl } from '../lib/clipboard';
 import { signatureHtml, type Signature } from '../lib/templates';
 import { SIGNATURES_DIR, type Vault } from '../lib/useVault';
 import { freePath } from '../lib/vault';
@@ -14,15 +14,26 @@ export function SignaturesView({ vault, notify }: Props) {
   const { signatures, theme } = vault;
   const [editing, setEditing] = useState<Signature | null>(null);
 
-  const logoForEmail = theme.logoLight ?? theme.logoDark;
+  // Sem logo para fundo claro, vai o do menu sobre a cor da marca, igual à prévia.
+  const onBrand = !theme.logoLight;
+  const logo = theme.logoLight ?? theme.logoDark ?? defaultLogo;
+  const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
   const copyPlain = async (s: Signature) => {
-    await copyText(s.text);
-    notify('Assinatura copiada (texto)');
+    try {
+      await copyText(s.text);
+      notify('Assinatura copiada (texto)');
+    } catch (e) {
+      notify(`Não foi possível copiar: ${errText(e)}`);
+    }
   };
   const copyEmail = async (s: Signature) => {
-    await copyRich(signatureHtml(s, logoForEmail, theme.primary), s.text);
-    notify('Assinatura copiada com formatação para e-mail');
+    try {
+      await copyRich(signatureHtml(s, s.withLogo ? await urlToDataUrl(logo) : null, theme.primary, onBrand), s.text);
+      notify('Assinatura copiada com formatação para e-mail');
+    } catch (e) {
+      notify(`Não foi possível copiar: ${errText(e)}`);
+    }
   };
 
   const create = async () => {
@@ -66,9 +77,13 @@ export function SignaturesView({ vault, notify }: Props) {
                 className="primary"
                 disabled={!editing.name.trim() || !editing.text.trim()}
                 onClick={async () => {
-                  await vault.saveSignature(editing);
-                  setEditing(null);
-                  notify('Assinatura salva');
+                  try {
+                    await vault.saveSignature(editing);
+                    setEditing(null);
+                    notify('Assinatura salva');
+                  } catch (e) {
+                    notify(`Não foi possível salvar: ${errText(e)}`);
+                  }
                 }}
               >
                 Salvar
@@ -90,8 +105,8 @@ export function SignaturesView({ vault, notify }: Props) {
               </div>
               <div className="sig-preview">
                 {s.withLogo && (
-                  <span className="sig-logo">
-                    <img src={logoForEmail ?? defaultLogo} alt="" />
+                  <span className={`sig-logo${onBrand ? '' : ' on-light'}`}>
+                    <img src={logo} alt="" />
                   </span>
                 )}
                 <span className="sig-text">
@@ -107,8 +122,8 @@ export function SignaturesView({ vault, notify }: Props) {
             </div>
           ))}
         </div>
-        {!logoForEmail && (
-          <p className="muted small">Dica: em Aparência, envie o logo para fundo claro. Ele é o que vai na assinatura de e-mail.</p>
+        {onBrand && (
+          <p className="muted small">Dica: em Aparência, envie o logo para fundo claro. Sem ele, a assinatura usa o logo do menu sobre a cor da marca.</p>
         )}
       </div>
     </div>

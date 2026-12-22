@@ -33,8 +33,13 @@ export function useVault(storage: Storage) {
   const startersChecked = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const favoritesRef = useRef<string[]>([]);
+  const templatesRef = useRef(templates);
+  templatesRef.current = templates;
+  const signaturesRef = useRef(signatures);
+  signaturesRef.current = signatures;
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (): Promise<void> => {
     try {
       const list = await storage.list();
       setEntries(list);
@@ -46,22 +51,44 @@ export function useVault(storage: Storage) {
         const replaced = await ensureStarters(storage, firstTime);
         if (replaced) setNotice(`${replaced} exemplo(s) antigo(s) trocado(s) pelos novos. Os antigos estão na Lixeira.`);
         const purged = await purgeTrash(storage, list);
-        if (firstTime || replaced || purged) return refresh();
+        if (firstTime || replaced || purged) return load();
       }
 
       const files = list.filter((e) => e.kind === 'file');
-      const read = (p: string) => storage.read(p).catch(() => '');
+      // null = não deu para ler agora (Drive ocupado): fica valendo o que já estava na tela.
+      const read = (p: string) => storage.read(p).catch(() => null);
 
-      setFavorites(parseFavorites(files.some((e) => e.path === FAVORITES_PATH) ? await read(FAVORITES_PATH) : null));
+      const favText = files.some((e) => e.path === FAVORITES_PATH) ? await read(FAVORITES_PATH) : '';
+      if (favText !== null) {
+        favoritesRef.current = parseFavorites(favText);
+        setFavorites(favoritesRef.current);
+      }
 
       const themeEntry = files.find((e) => e.path === THEME_PATH);
-      setThemeState(parseTheme(themeEntry ? await read(THEME_PATH) : null));
+      const themeText = themeEntry ? await read(THEME_PATH) : '';
+      if (themeText !== null) {
+        // Mesmo tema: mantém o objeto, para não desfazer o que está sendo editado na Aparência.
+        const next = parseTheme(themeText);
+        setThemeState((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+      }
 
       const tpl = files.filter((e) => e.path.startsWith(TEMPLATES_DIR) && e.path.endsWith('.md'));
-      setTemplates(sortTemplates(await Promise.all(tpl.map(async (e) => parseTemplate(e.path, await read(e.path))))));
+      const readTpl = await Promise.all(
+        tpl.map(async (e) => {
+          const text = await read(e.path);
+          return text === null ? templatesRef.current.find((t) => t.path === e.path) : parseTemplate(e.path, text);
+        }),
+      );
+      setTemplates(sortTemplates(readTpl.filter((t) => t !== undefined)));
 
       const sig = files.filter((e) => e.path.startsWith(SIGNATURES_DIR) && e.path.endsWith('.md'));
-      setSignatures(await Promise.all(sig.map(async (e) => parseSignature(e.path, await read(e.path)))));
+      const readSig = await Promise.all(
+        sig.map(async (e) => {
+          const text = await read(e.path);
+          return text === null ? signaturesRef.current.find((s) => s.path === e.path) : parseSignature(e.path, text);
+        }),
+      );
+      setSignatures(readSig.filter((s) => s !== undefined));
 
       // Índice de busca: só lê de novo o que mudou desde a última vez.
       const notes = files.filter((e) => isNote(e.path) && !isHidden(e.path));
@@ -70,7 +97,9 @@ export function useVault(storage: Storage) {
         seen.add(e.path);
         const key = `${e.path}@${e.modified}`;
         if (indexedAt.current.get(e.path) === key) continue;
-        index.current.set({ path: e.path, title: noteTitle(e.path), text: await read(e.path) });
+        const text = await read(e.path);
+        if (text === null) continue; // tenta de novo na próxima
+        index.current.set({ path: e.path, title: noteTitle(e.path), text });
         indexedAt.current.set(e.path, key);
       }
       for (const p of [...indexedAt.current.keys()]) {
@@ -87,6 +116,23 @@ export function useVault(storage: Storage) {
       setLoading(false);
     }
   }, [storage]);
+
+  // Uma leitura por vez: duas ao mesmo tempo podiam terminar fora de ordem e mostrar a pasta como estava antes.
+  const running = useRef<Promise<void> | null>(null);
+  const queued = useRef<Promise<void> | null>(null);
+  const refresh = useCallback((): Promise<void> => {
+    const start = () => {
+      queued.current = null;
+      const p = load().finally(() => {
+        if (running.current === p) running.current = null;
+      });
+      running.current = p;
+      return p;
+    };
+    if (!running.current) return start();
+    queued.current ??= running.current.then(start);
+    return queued.current;
+  }, [load]);
 
   useEffect(() => {
     void refresh();
@@ -142,6 +188,7 @@ export function useVault(storage: Storage) {
 
   const saveFavorites = useCallback(
     async (list: string[]) => {
+      favoritesRef.current = list;
       setFavorites(list);
       await storage.write(FAVORITES_PATH, JSON.stringify(list, null, 2));
     },
@@ -151,16 +198,25 @@ export function useVault(storage: Storage) {
   /** Depois de renomear, mover ou excluir: mantém favoritas apontando para o lugar certo. */
   const remapAfter = useCallback(
     async (from: string, to: string | null) => {
-      const next = remapFavorites(favorites, from, to);
-      if (JSON.stringify(next) !== JSON.stringify(favorites)) await saveFavorites(next);
+      const cur = favoritesRef.current;
+      const next = remapFavorites(cur, from, to);
+      if (JSON.stringify(next) !== JSON.stringify(cur)) await saveFavorites(next);
     },
-    [favorites, saveFavorites],
+    [saveFavorites],
+  );
+
+  const toggleFavorite = useCallback(
+    (path: string) => {
+      const cur = favoritesRef.current;
+      return saveFavorites(cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path]);
+    },
+    [saveFavorites],
   );
 
   return {
     storage,
     favorites,
-    saveFavorites,
+    toggleFavorite,
     remapAfter,
     notice,
     clearNotice: () => setNotice(null),

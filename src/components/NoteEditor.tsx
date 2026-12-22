@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
 import CodeBlock from '@tiptap/extension-code-block';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
-import Image from '@tiptap/extension-image';
-import { Markdown } from 'tiptap-markdown';
 import type { EditorView } from '@tiptap/pm/view';
 import { copyText } from '../lib/clipboard';
 import { imageUrl, onImageChange, openImageHandler, pasteImageHandler } from '../lib/bus';
+import { NoteImageBase, markdownExtensions } from '../lib/markdownExtensions';
 import { extOf, isCapturePng, srcToPath } from '../lib/captures';
 import { Icon } from './icons';
 
@@ -57,11 +53,11 @@ function NoteImage({ node, selected }: NodeViewProps) {
   );
 }
 
-const NoteImageExt = Image.extend({
+const NoteImageExt = NoteImageBase.extend({
   addNodeView() {
     return ReactNodeViewRenderer(NoteImage);
   },
-}).configure({ inline: false, allowBase64: false });
+});
 
 /** Imagem colada (Ctrl+V) ou arrastada para dentro da nota: guarda em Anexos e coloca no texto. */
 function handleImageFiles(view: EditorView, files: File[], pos?: number): boolean {
@@ -112,6 +108,8 @@ const CommandCodeBlock = CodeBlock.extend({
 export interface EditorApi {
   insertText: (s: string) => void;
   insertImage: (png: string, alt: string) => void;
+  /** Troca o título da primeira linha, se ele ainda for igual ao nome antigo da nota. */
+  retitle: (from: string, to: string) => void;
 }
 
 interface MdProps {
@@ -127,13 +125,8 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
-      CommandCodeBlock,
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      NoteImageExt,
+      ...markdownExtensions({ codeBlock: CommandCodeBlock, image: NoteImageExt }),
       Placeholder.configure({ placeholder: 'Comece a escrever…' }),
-      Markdown.configure({ html: false, tightLists: true, linkify: true, breaks: true }),
     ],
     content: initial,
     editorProps: {
@@ -144,6 +137,12 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
         const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY });
         return handleImageFiles(view, files, at?.pos);
       },
+    },
+    onCreate: ({ editor }) => {
+      // Nota nova só tem o título: garante uma linha embaixo dele, senão o clique cai dentro do título.
+      const { doc, schema, tr } = editor.state;
+      if (doc.lastChild?.type.name === 'paragraph') return;
+      editor.view.dispatch(tr.insert(doc.content.size, schema.nodes.paragraph.create()).setMeta('preventUpdate', true).setMeta('addToHistory', false));
     },
     onUpdate: ({ editor }) => {
       // tiptap-markdown guarda o serializador em editor.storage.markdown
@@ -157,6 +156,11 @@ export function MarkdownEditor({ initial, onChange, onReady }: MdProps) {
       onReady({
         insertText: (s) => editor.chain().focus().insertContent(s).run(),
         insertImage: (png, alt) => editor.chain().focus().setImage({ src: `/${png}`, alt }).run(),
+        retitle: (from, to) => {
+          const first = editor.state.doc.firstChild;
+          if (first?.type.name !== 'heading' || first.textContent.trim() !== from) return;
+          editor.view.dispatch(editor.state.tr.insertText(to, 1, 1 + first.content.size));
+        },
       });
     }
   }, [editor, onReady]);

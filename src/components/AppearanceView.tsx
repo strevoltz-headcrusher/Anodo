@@ -50,8 +50,12 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
           className="primary"
           disabled={!dirty}
           onClick={async () => {
-            await onSave(t);
-            notify('Aparência salva');
+            try {
+              await onSave(t);
+              notify('Aparência salva');
+            } catch (e) {
+              notify(`Não foi possível salvar: ${String(e instanceof Error ? e.message : e)}`);
+            }
           }}
         >
           Salvar
@@ -134,12 +138,23 @@ export function AppearanceView({ theme, onPreview, onSave, folder, onChangeFolde
 }
 
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  // Guarda o que está sendo digitado: enquanto o código não fica completo, a cor não muda.
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
   return (
     <label className="field">
       {label}
       <span className="color-field">
         <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} aria-label={`${label}: escolher cor`} />
-        <input value={value} onChange={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value) && onChange(e.target.value.toUpperCase())} />
+        <input
+          value={text}
+          maxLength={7}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) onChange(e.target.value.toUpperCase());
+          }}
+          onBlur={() => setText(value)}
+        />
       </span>
     </label>
   );

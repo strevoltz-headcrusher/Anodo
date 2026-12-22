@@ -14,8 +14,15 @@ export async function copyRich(html: string, plain: string): Promise<void> {
   ]);
 }
 
+/** Imagem que vem com o app (endereço) como data URL, para ir dentro do e-mail. */
+export async function urlToDataUrl(url: string): Promise<string> {
+  if (url.startsWith('data:')) return url;
+  const b = await (await fetch(url)).blob();
+  return fileToDataUrl(b);
+}
+
 /** Lê um arquivo de imagem escolhido pelo usuário como data URL. */
-export function fileToDataUrl(file: File): Promise<string> {
+export function fileToDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));

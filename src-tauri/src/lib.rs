@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use std::fs;
 use std::io::Write;
@@ -205,7 +205,8 @@ fn vault_rename(root: String, from: String, to: String) -> CmdResult<()> {
 
 #[tauri::command]
 fn vault_exists(root: String, path: String) -> CmdResult<bool> {
-    Ok(resolve(&root, &path)?.exists())
+    // Erro de leitura (Drive fora do ar) não pode virar "não existe": alguém gravaria por cima.
+    resolve(&root, &path)?.try_exists().map_err(err)
 }
 
 /// Apaga de vez, mas só dentro da Lixeira do Ânodo (e versões antigas do histórico).
@@ -401,6 +402,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Tela de recorte fechada por fora (Alt+F4): cancela a captura, senão o Print Screen ficaria preso.
+                if window.label().starts_with("recorte-") {
+                    capture::closed_by_user(window.app_handle());
+                }
                 if window.label() == "main" && CLOSE_TO_TRAY.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.emit_to("main", "janela-escondida", ());

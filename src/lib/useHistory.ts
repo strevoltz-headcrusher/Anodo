@@ -38,6 +38,12 @@ export function useHistory(storage: Storage, onVersion?: (path: string, v: Versi
     [storage],
   );
 
+  /** Durante um renomear/mover, segura a primeira versão para ela não cair no caminho antigo. */
+  const paused = useRef(false);
+  const pause = useCallback((on: boolean) => {
+    paused.current = on;
+  }, []);
+
   const clearTimer = () => {
     if (st.current.timer !== null) window.clearTimeout(st.current.timer);
     st.current.timer = null;
@@ -67,7 +73,7 @@ export function useHistory(storage: Storage, onVersion?: (path: string, v: Versi
     (text: string) => {
       const s = st.current;
       if (!s.path) return;
-      if (s.base !== null) {
+      if (s.base !== null && !paused.current) {
         // Primeira mudança desde que abriu: guarda como estava antes (se já não for a última versão).
         void enqueue(s.path, s.base);
         s.base = null;
@@ -81,6 +87,16 @@ export function useHistory(storage: Storage, onVersion?: (path: string, v: Versi
     },
     [enqueue, flush],
   );
+
+  /** A nota aberta (ou a pasta dela) mudou de lugar: o que vier depois vai para o caminho novo. */
+  const moved = useCallback((from: string, to: string | null) => {
+    const s = st.current;
+    if (!s.path || !(s.path === from || s.path.startsWith(from + '/'))) return;
+    if (to === null) {
+      clearTimer();
+      st.current = { path: null, base: null, latest: '', dirty: false, lastSnapAt: 0, timer: null };
+    } else s.path = to + s.path.slice(from.length);
+  }, []);
 
   // Esconder o app (ir para a bandeja) ou fechar: guarda o que estiver pendente.
   useEffect(() => {
@@ -99,5 +115,5 @@ export function useHistory(storage: Storage, onVersion?: (path: string, v: Versi
     };
   }, [flush]);
 
-  return { loaded, edited, flush };
+  return { loaded, edited, flush, moved, pause };
 }

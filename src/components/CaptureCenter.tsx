@@ -18,6 +18,7 @@ import {
 } from '../lib/captures';
 import { appendBlock, appendToDiary } from '../lib/diary';
 import { moveToTrash } from '../lib/noteOps';
+import { fold } from '../lib/search';
 import { basename } from '../lib/storage';
 import type { Vault } from '../lib/useVault';
 import { diaryPath, isHidden, isNote, noteTitle } from '../lib/vault';
@@ -26,6 +27,7 @@ import { Modal } from './Dialogs';
 
 /** Uma imagem aberta no editor de anotação. */
 interface Session {
+  id: number;
   img: ImageBitmap;
   doc: AnnotationDoc;
   description: string;
@@ -36,6 +38,8 @@ interface Session {
   /** Foto da Entrada do celular: vai para Anexos ao salvar. */
   phonePath?: string;
 }
+
+let sessionSeq = 0;
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
@@ -68,6 +72,8 @@ async function copyImage(blob: Blob) {
 export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg: string, ms?: number) => void }) {
   const { storage } = vault;
   const [session, setSession] = useState<Session | null>(null);
+  const current = useRef<Session | null>(null);
+  const waiting = useRef<Session[]>([]);
   const [picking, setPicking] = useState<((path: string | null) => void) | null>(null);
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
@@ -75,15 +81,34 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
   useEffect(() => setImageStorage(storage), [storage]);
 
   // ----- Abrir -----
+  /** Abre no editor. Se já houver uma imagem aberta, a nova espera a vez, para não perder as anotações. */
+  const present = useCallback(
+    (s: Omit<Session, 'id'>) => {
+      const next = { ...s, id: ++sessionSeq };
+      if (current.current) {
+        waiting.current.push(next);
+        notify('Esta imagem abre assim que você terminar a que está no editor.', 5000);
+        return;
+      }
+      current.current = next;
+      setSession(next);
+    },
+    [notify],
+  );
+  const finish = useCallback(() => {
+    current.current = waiting.current.shift() ?? null;
+    setSession(current.current);
+  }, []);
+
   const openRgba = useCallback(async (width: number, height: number, rgba: Uint8Array) => {
     const img = await createImageBitmap(new ImageData(new Uint8ClampedArray(rgba), width, height));
-    setSession({ img, doc: emptyDoc(img), description: '', existing: null, original: { bytes: null, ext: 'png' } });
-  }, []);
+    present({ img, doc: emptyDoc(img), description: '', existing: null, original: { bytes: null, ext: 'png' } });
+  }, [present]);
 
   const openBytes = useCallback(async (bytes: Uint8Array, ext: string, phonePath?: string) => {
     const img = await bitmapFromBytes(bytes, ext);
-    setSession({ img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: ext === 'jpeg' ? 'jpg' : ext }, phonePath });
-  }, []);
+    present({ img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: ext === 'jpeg' ? 'jpg' : ext }, phonePath });
+  }, [present]);
 
   const openExisting = useCallback(
     async (png: string) => {
@@ -94,12 +119,12 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
         const bytes = await storage.readBytes(useOrig ? origPath : png);
         const img = await bitmapFromBytes(bytes, extOf(useOrig ? origPath : png));
         const doc = meta && useOrig ? docFromMeta(meta, img.width, img.height) : emptyDoc(img);
-        setSession({ img, doc, description: meta?.descricao ?? '', existing: { png, meta: useOrig ? meta : null }, original: { bytes: useOrig ? null : bytes, ext: 'png' } });
+        present({ img, doc, description: meta?.descricao ?? '', existing: { png, meta: useOrig ? meta : null }, original: { bytes: useOrig ? null : bytes, ext: 'png' } });
       } catch (e) {
         notify(`Não foi possível abrir a imagem: ${errText(e)}`);
       }
     },
-    [storage, notify],
+    [storage, notify, present],
   );
 
   const openPhone = useCallback(
@@ -143,16 +168,17 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
 
   // ----- Salvar uma imagem nova em Anexos (sem colocar em nota) -----
   const writeNewCapture = useCallback(
-    async (s: Session, doc: AnnotationDoc, description: string, now: Date, notePath?: string) => {
+    async (s: Omit<Session, 'id'>, doc: AnnotationDoc, description: string, now: Date, notePath?: string) => {
       const base = await freeCaptureBase(storage, now);
       const png = `${base}.png`;
       const ext = s.original.ext || 'png';
       const originalName = `${basename(base)}.original.${ext}`;
       const originalPath = `${dirOf(base)}/${originalName}`;
-      if (s.phonePath) await storage.rename(s.phonePath, originalPath);
-      else await storage.writeBytes(originalPath, s.original.bytes ?? (await plainPng(s.img)));
+      if (!s.phonePath) await storage.writeBytes(originalPath, s.original.bytes ?? (await plainPng(s.img)));
       await storage.writeBytes(png, await blobBytes(await exportPng(doc, s.img)));
       await storage.write(metaPathOf(png), JSON.stringify(metaFromDoc(doc, originalName, description, now, notePath), null, 2));
+      // Por último: se algo falhar antes, a foto continua na Entrada do celular.
+      if (s.phonePath) await storage.rename(s.phonePath, originalPath);
       return png;
     },
     [storage],
@@ -208,12 +234,12 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
           notify(target === 'nota' ? `Captura salva em "${noteTitle(note)}"` : 'Captura salva no diário de hoje');
         }
         await vaultRef.current.refresh();
-        setSession(null);
+        finish();
       } catch (e) {
         notify(`Não foi possível salvar: ${errText(e)}`, 6000);
       }
     },
-    [session, storage, notify, notesWith, rewriteNote, writeNewCapture],
+    [session, storage, notify, notesWith, rewriteNote, writeNewCapture, finish],
   );
 
   const copy = useCallback(
@@ -231,7 +257,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
 
   const discard = useCallback(async () => {
     const s = session;
-    setSession(null);
+    finish();
     if (!s?.existing) return;
     const { png, meta } = s.existing;
     try {
@@ -245,7 +271,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
     } catch (e) {
       notify(`Não foi possível descartar: ${errText(e)}`);
     }
-  }, [session, storage, notesWith, rewriteNote, notify]);
+  }, [session, storage, notesWith, rewriteNote, notify, finish]);
 
   /** Foto da Entrada do celular direto para o diário, sem anotar. */
   const phoneToDiary = useCallback(
@@ -254,7 +280,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
         const bytes = await storage.readBytes(path);
         const ext = extOf(path);
         const img = await bitmapFromBytes(bytes, ext);
-        const s: Session = { img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: ext === 'jpeg' ? 'jpg' : ext }, phonePath: path };
+        const s = { img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: ext === 'jpeg' ? 'jpg' : ext }, phonePath: path };
         const now = new Date();
         const png = await writeNewCapture(s, s.doc, '', now);
         const diary = diaryPath(now);
@@ -288,7 +314,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
         const bytes = await blobBytes(data);
         const e = ext === 'jpeg' ? 'jpg' : ext;
         const img = await bitmapFromBytes(bytes, e);
-        const s: Session = { img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: e } };
+        const s = { img, doc: emptyDoc(img), description: '', existing: null, original: { bytes, ext: e } };
         const png = await writeNewCapture(s, s.doc, '', new Date());
         void vaultRef.current.refresh();
         return { png, alt: 'Imagem' };
@@ -308,7 +334,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
     <>
       {session && (
         <Annotator
-          key={session.existing?.png ?? 'nova'}
+          key={session.id}
           img={session.img}
           initialDoc={session.doc}
           initialDescription={session.description}
@@ -316,7 +342,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
           onSave={save}
           onCopy={copy}
           onDiscard={() => void discard()}
-          onClose={() => setSession(null)}
+          onClose={finish}
         />
       )}
       {picking && (
@@ -344,7 +370,7 @@ function NotePicker({ vault, onPick }: { vault: Vault; onPick: (path: string | n
         .sort((a, b) => b.modified - a.modified),
     [vault.entries],
   );
-  const list = notes.filter((e) => e.path.toLowerCase().includes(q.toLowerCase())).slice(0, 80);
+  const list = notes.filter((e) => fold(e.path).includes(fold(q))).slice(0, 80);
   return (
     <Modal title="Salvar em qual nota?" onClose={() => onPick(null)}>
       <input className="modal-search" autoFocus placeholder="Procurar nota" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Procurar nota" />
