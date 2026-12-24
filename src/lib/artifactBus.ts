@@ -10,3 +10,9 @@ export const makeCardHandler: { current: ((command: string) => void) | null } = 
 
 /** Campos já preenchidos nos cartões, até clicar em Limpar ou fechar o Ânodo. */
 export const fieldMemory = new FieldMemory();
+
+/** Clique num link de outra nota (ex.: a nota da visita, no diário). */
+export const openNoteHandler: { current: ((path: string) => void) | null } = { current: null };
+
+/** Clique no link de um evento do Google Agenda dentro de uma nota. Recebe o código do evento. */
+export const openEventHandler: { current: ((eid: string) => void) | null } = { current: null };

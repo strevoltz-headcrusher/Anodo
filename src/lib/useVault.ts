@@ -4,6 +4,10 @@ import { SearchIndex, fold } from './search';
 import { CARDS_DIR, cardText, parseCard, serializeCard, sortCards, type Card } from './cards';
 import { useLibrary } from './useLibrary';
 import { LIBRARY_DIR, linkedArtifacts, metaPath, searchTerms, snippetAround, type LibraryFile } from './library';
+import { afterExternalWrite, beforeExternalWrite } from './bus';
+import { eidsIn } from './calendar';
+import { collectTasks } from './dueTasks';
+import { noteHref, remapNoteLinks } from './eventNotes';
 import { ensureStarters } from './starter';
 import { FAVORITES_PATH, moveToTrash, parseFavorites, purgeTrash, remapFavorites } from './noteOps';
 import {
@@ -185,7 +189,36 @@ export function useVault(storage: Storage) {
   /** Mantém o índice em dia enquanto a pessoa digita, sem reler a pasta. */
   const updateIndex = useCallback((path: string, text: string) => {
     index.current.set({ path, title: noteTitle(path), text });
+    setIndexVersion((v) => v + 1);
   }, []);
+
+  /** Muda o texto de uma nota por fora do editor. Se ela estiver aberta, o editor acompanha. */
+  const rewriteNote = useCallback(
+    async (path: string, fn: (t: string) => string) => {
+      await beforeExternalWrite(path);
+      const before = await storage.read(path);
+      const after = fn(before);
+      if (after === before) return;
+      await storage.write(path, after);
+      updateIndex(path, after);
+      await afterExternalWrite(path);
+    },
+    [storage, updateIndex],
+  );
+
+  /** Notas ligadas a cada evento do Google Agenda (pelo código do evento). */
+  const eventNotes = useMemo(() => {
+    const out = new Map<string, { path: string; title: string }[]>();
+    for (const d of index.current.all()) {
+      if (!d.text.includes('eid=')) continue;
+      for (const id of eidsIn(d.text)) out.set(id, [...(out.get(id) ?? []), { path: d.path, title: d.title }]);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indexVersion]);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const dueTasks = useMemo(() => collectTasks(index.current.all()), [indexVersion]);
 
   const saveTheme = useCallback(
     async (t: Theme) => {
@@ -294,8 +327,15 @@ export function useVault(storage: Storage) {
       const cur = favoritesRef.current;
       const next = remapFavorites(cur, from, to);
       if (JSON.stringify(next) !== JSON.stringify(cur)) await saveFavorites(next);
+      if (to === null || to === from) return;
+      // Links de outras notas para esta (ex.: o do diário para a nota da visita).
+      const href = noteHref(from);
+      for (const { path } of index.current.filter((t) => t.includes(`](${href}`))) {
+        const now = path === from || path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+        await rewriteNote(now, (t) => remapNoteLinks(t, from, to)).catch(() => undefined);
+      }
     },
-    [saveFavorites],
+    [saveFavorites, rewriteNote],
   );
 
   const toggleFavorite = useCallback(
@@ -330,6 +370,9 @@ export function useVault(storage: Storage) {
     indexSize: index.current.size,
     indexVersion,
     updateIndex,
+    rewriteNote,
+    eventNotes,
+    dueTasks,
     saveTheme,
     saveTemplate,
     saveSignature,

@@ -1,3 +1,5 @@
+import { addDays } from './calendar';
+import { dueText } from './dueTasks';
 import { APP_DIR } from './vault';
 
 // Conteúdo inicial que o Ânodo cria numa pasta nova. Os modelos são
@@ -186,6 +188,8 @@ export const LEGACY_STARTER_HASHES: ReadonlySet<string> = new Set(['00f054bb', '
 /** Sobe quando os exemplos mudam. */
 export const STARTER_VERSION = 3;
 
+const demoDue = (n: number) => dueText(addDays(new Date(), n));
+
 /** Notas de exemplo para a demonstração no navegador. */
 export const DEMO_FILES: Record<string, string> = {
   ...STARTER_FILES,
@@ -203,7 +207,7 @@ show equipment ont status pon 1/1/3/7
 \`\`\`
 `,
   'Clientes/Cliente Exemplo/Contatos técnicos.md': '# Contatos técnicos\n\n- NOC: [preencher]\n',
-  'Clientes/Outro Cliente/Reunião.md': '# Reunião\n\n- [ ] Pauta\n',
+  'Clientes/Outro Cliente/Reunião.md': `# Reunião\n\n- [ ] Enviar a pauta ${demoDue(0)}\n- [ ] Atualizar a planilha de coleta ${demoDue(3)}\n- [ ] Cobrar o orçamento ${demoDue(-2)}\n- [x] Conferir atenuação da CTO 12 ${demoDue(0)}\n`,
   'Pessoal/Ideias.md': '# Ideias\n\n',
   'Importados/bloco antigo.txt': 'texto antigo do bloco de notas\nlogin: (mover para o cofre)\n',
 };

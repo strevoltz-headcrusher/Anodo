@@ -3,6 +3,7 @@ import {
   bounds,
   COLORS,
   constrain,
+  copyShape,
   contrastText,
   drawDoc,
   fontSize,
@@ -10,6 +11,7 @@ import {
   moveShape,
   newId,
   normRect,
+  pasteShape,
   resizeShape,
   shapeAt,
   textHeight,
@@ -23,6 +25,7 @@ import {
   unit,
   FONT_FAMILY,
   type AnnotationDoc,
+  type CopiedShape,
   type Handle,
   type Rect,
   type Shape,
@@ -69,6 +72,9 @@ type Drag =
   | { kind: 'move'; start: Shape; x0: number; y0: number; moved: boolean }
   | { kind: 'resize'; start: Shape; handle: Handle }
   | { kind: 'crop'; x0: number; y0: number; mode: 'new' | Handle | 'move'; start: Rect };
+
+/** Último elemento copiado. Fica fora do editor para poder ser colado em outra captura. */
+let copied: { item: CopiedShape; pasted: number } | null = null;
 
 const clone = (d: AnnotationDoc): AnnotationDoc => structuredClone(d);
 
@@ -554,6 +560,14 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
     }
   };
   const save = (target: SaveTarget) => run(() => onSave(live.current, description, target));
+  const paste = () => {
+    if (!copied || drag.current) return;
+    copied.pasted++;
+    const s = pasteShape(copied.item, live.current, copied.pasted);
+    commit({ ...live.current, shapes: [...live.current.shapes, s] });
+    chooseTool('selecionar');
+    setSelected(s.id);
+  };
   const copy = () => run(() => onCopy(live.current));
 
   const requestClose = () => {
@@ -592,7 +606,12 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
         redo();
       } else if (ctrl && e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        void copy();
+        // Com um elemento selecionado copia só ele; sem seleção, a imagem pronta.
+        if (sel) copied = { item: copyShape(sel, doc), pasted: 0 };
+        else void copy();
+      } else if (ctrl && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        paste();
       } else if (ctrl && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void save(existing ? 'mesmo' : 'diario');
@@ -709,7 +728,7 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
           </button>
         )}
         <span className="spacer" />
-        <span className="annot-hint">Shift deixa reto/perfeito · duplo clique edita · Delete apaga</span>
+        <span className="annot-hint">Ctrl+C e Ctrl+V copiam o elemento · duplo clique edita · Delete apaga</span>
         <button className="ghost annot-close" aria-label="Fechar" title="Fechar (Esc)" onClick={requestClose}>
           ✕
         </button>
@@ -765,7 +784,7 @@ export function Annotator({ img, initialDoc, initialDescription, existing, onSav
               </button>
             </>
           )}
-          <button disabled={busy} onClick={() => void copy()} title="Copia a imagem com as anotações (Ctrl+C)">
+          <button disabled={busy} onClick={() => void copy()} title="Copia a imagem com as anotações (Ctrl+C sem nada selecionado)">
             Copiar
           </button>
           <button className="danger-outline" disabled={busy} onClick={() => setConfirmDiscard(true)}>

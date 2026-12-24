@@ -19,6 +19,9 @@ import { TREE_HIDDEN, diaryDateOf, diaryPath, formatDate, formatTime, freePath, 
 import { LIBRARY_DIR } from '../lib/library';
 import { diaryDays, ensureDiary } from '../lib/diary';
 import { ArtifactPicker } from './ArtifactPicker';
+import type { CalEvent } from '../lib/calendar';
+import type { Agenda } from '../lib/useAgenda';
+import { DayStrip } from './AgendaView';
 import { DiaryNav } from './DiaryNav';
 import { ConfirmDialog, ContextMenu, FolderPicker, PromptDialog, type MenuItem } from './Dialogs';
 import { HistoryPanel } from './HistoryPanel';
@@ -42,6 +45,9 @@ interface Props {
   notify: (msg: string) => void;
   /** Botão Capturar na barra da nota (só no app do Windows). */
   onCapture?: () => void;
+  agenda: Agenda;
+  onOpenEvent: (e: CalEvent) => void;
+  onCreateEventNote: (e: CalEvent) => void;
 }
 
 type DialogState =
@@ -56,7 +62,7 @@ type DialogState =
 const isUnder = (p: string, dir: string) => p === dir || p.startsWith(dir + '/');
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
 
-export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewNote, onImport, onOpenDiary, canImport, notify, onCapture }: Props) {
+export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewNote, onImport, onOpenDiary, canImport, notify, onCapture, agenda, onOpenEvent, onCreateEventNote }: Props) {
   const [content, setContent] = useState<string | null>(null);
   const [rev, setRev] = useState(0); // força recarregar o editor (outra nota, ou o arquivo mudou por fora)
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -469,6 +475,7 @@ export function NotesView({ vault, openPath, focusTitle, onOpen, onMoved, onNewN
             </div>
           )}
           {diaryDate && <DiaryNav date={diaryDate} days={days} onOpen={(d) => openDay(d)} onCreate={(d) => openDay(d, true)} />}
+          {diaryDate && <DayStrip day={diaryDate} agenda={agenda} vault={vault} onOpenEvent={onOpenEvent} onOpenNote={onOpen} onCreateNote={onCreateEventNote} />}
           {loadError && <div className="error-box">Não foi possível abrir: {loadError}</div>}
           {openPath && content !== null && (
             <HistoryPanel

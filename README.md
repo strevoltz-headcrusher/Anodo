@@ -2,6 +2,17 @@
 
 Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) com a identidade AM TECH, toda configurável para whitelabel.
 
+## Versão 0.5: Agenda
+
+- **Google Agenda** nas visões Dia, Semana e Mês, com uma conta e todas as agendas dela. Dá para criar, editar, arrastar para outro dia ou hora e excluir. Sem internet, mostra o último que foi carregado.
+- **Nota do evento**: cria em `Visitas/` uma nota com data, hora e endereço, com link no diário do dia do evento. Também liga uma nota que já existe. A ligação fica escrita na nota, então vale depois de renomear ou mover.
+- **Faixa no diário** com os eventos do dia, sempre atualizada, sem escrever no arquivo.
+- **Lembretes do Windows** seguem o lembrete de cada evento no Google. Funcionam com o Ânodo aberto ou na bandeja.
+- **Tarefas com prazo**: o botão Prazo escreve `(até 30/12/2026)` na tarefa e ela aparece na Agenda. Marcar num lugar marca no outro.
+- **Capturas**: Ctrl+C e Ctrl+V copiam o elemento selecionado, inclusive para outra captura.
+
+O acesso ao Google é criado por quem usa, pelo passo a passo da tela Agenda (tipo Pessoal, cliente "App para computador", com a Google Calendar API ativada). Ele fica no Gerenciador de Credenciais do Windows, nunca na pasta de notas.
+
 ## Versão 0.4: Artefatos
 
 - **Cartões de comando**: um ou mais passos com campos preenchíveis (as mesmas keywords dos Modelos), Copiar em cada passo e Copiar tudo. O que você digita passa para o próximo cartão com o mesmo campo, até clicar em Limpar ou fechar o Ânodo.
@@ -48,7 +59,7 @@ Notas, modelos, agenda e artefatos num lugar só. App para Windows (depois web) 
 - **Assinaturas** em texto puro e em versão com logo para e-mail.
 - **Aparência**: nome do app, subtítulo, logos, cores, tema claro/escuro e tela inicial. Fica em `.anodo/tema.json` dentro da pasta de notas.
 
-Próximas fases: agenda Google (fase 5) e cofre (fase 6).
+Próxima fase: cofre (fase 6).
 
 ## Onde ficam os arquivos
 
@@ -58,6 +69,7 @@ Pasta de notas/
 ├─ Entrada/                 notas rápidas (Ctrl+Alt+N)
 ├─ Importados/              .txt antigos importados
 ├─ Clientes/…               suas pastas
+├─ Visitas/                 notas criadas a partir de eventos
 ├─ Anexos/                  imagens e capturas
 ├─ Artefatos/               arquivos da biblioteca
 └─ .anodo/
@@ -65,6 +77,7 @@ Pasta de notas/
    ├─ assinaturas/*.md      um arquivo por assinatura
    ├─ comandos/*.md         um arquivo por cartão de comando
    ├─ artefatos/*.json      equipamento e etiquetas de cada arquivo
+   ├─ agenda/               links à espera do diário do dia
    ├─ historico/            versões das notas
    ├─ tema.json             aparência e marca
    ├─ favoritas.json        notas fixadas no topo

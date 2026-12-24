@@ -34,6 +34,10 @@ export class SearchIndex {
     return [...this.docs.values()].filter((d) => test(d.text)).map(({ path, title }) => ({ path, title }));
   }
 
+  all(): Iterable<Doc> {
+    return this.docs.values();
+  }
+
   get size() {
     return this.docs.size;
   }

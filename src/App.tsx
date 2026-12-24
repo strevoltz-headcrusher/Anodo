@@ -4,14 +4,19 @@ import { DEMO_FILES } from './lib/seed';
 import { TauriStorage, isTauri } from './lib/tauriStorage';
 import { themeCssVars, type Theme } from './lib/theme';
 import { useVault } from './lib/useVault';
-import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf } from './lib/vault';
+import { basename } from './lib/storage';
+import { IMPORT_DIR, INBOX_DIR, createNote, diaryDateOf, noteTitle } from './lib/vault';
 import { ensureDiary } from './lib/diary';
 import { PHONE_DIR, extOf, isImagePath, listPhoneInbox } from './lib/captures';
-import { makeCardHandler, openArtifactHandler } from './lib/artifactBus';
+import { makeCardHandler, openArtifactHandler, openEventHandler, openNoteHandler } from './lib/artifactBus';
+import { eidOf, type CalEvent } from './lib/calendar';
+import { createEventNote, flushPendingLinks, linkInDiary } from './lib/eventNotes';
+import { useAgenda } from './lib/useAgenda';
 import { applyDesktopPrefs, pickExternalImage, quitApp, startCapture, takeCapture } from './lib/desktop';
 import { useCaptureCenter } from './components/CaptureCenter';
 import { GalleryView } from './components/GalleryView';
 import { ArtifactsView, type ArtifactTarget } from './components/ArtifactsView';
+import { AgendaView } from './components/AgendaView';
 import { AppearanceView } from './components/AppearanceView';
 import { NotesView } from './components/NotesView';
 import { SearchPalette } from './components/SearchPalette';
@@ -137,6 +142,60 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
       makeCardHandler.current = null;
     };
   }, [openArtifact]);
+
+  // ----- Agenda -----
+  const agenda = useAgenda();
+  const [eventTarget, setEventTarget] = useState<string | null>(null); // evento a mostrar na Agenda
+  const eventTargetDone = useCallback(() => setEventTarget(null), []);
+  const showEvent = useCallback((eid: string) => {
+    setEventTarget(eid);
+    setView('agenda');
+    setSearching(false);
+  }, []);
+  const vaultRef = useRef(vault);
+  vaultRef.current = vault;
+  /** Pedidos que mexem no diário, um por vez: dois juntos gravariam um por cima do outro. */
+  const diaryJobs = useRef<Promise<unknown>>(Promise.resolve());
+  const diaryDeps = useMemo(() => ({ storage, rewrite: (p: string, fn: (t: string) => string) => vaultRef.current.rewriteNote(p, fn) }), [storage]);
+
+  const createNoteFor = useCallback(
+    async (e: CalEvent) => {
+      const p = await createEventNote(storage, e);
+      const job = diaryJobs.current.then(() => linkInDiary(diaryDeps, e, p));
+      diaryJobs.current = job.catch(() => undefined);
+      await job.catch((err) => notify(`A nota foi criada, mas o link no diário não: ${String(err)}`, 6000));
+      await vaultRef.current.refresh();
+      open(p);
+      notify(`Nota "${noteTitle(p)}" criada na pasta Visitas`);
+    },
+    [storage, diaryDeps, open, notify],
+  );
+
+  // Links que esperavam o dia do evento: entram quando o diário do dia existe.
+  const dayNow = new Date().toDateString();
+  useEffect(() => {
+    if (vault.loading || vault.error || agenda.phase === 'carregando') return;
+    const job = diaryJobs.current.then(() =>
+      flushPendingLinks(diaryDeps, agenda.allEvents, (eid) => (vaultRef.current.eventNotes.get(eid) ?? []).map((n) => n.path)),
+    );
+    diaryJobs.current = job.catch(() => undefined);
+  }, [vault.loading, vault.error, agenda.phase, agenda.allEvents, dayNow, diaryDeps]);
+
+  useEffect(() => {
+    openEventHandler.current = showEvent;
+    openNoteHandler.current = (path) => {
+      const files = vaultRef.current.entries.filter((e) => e.kind === 'file');
+      if (files.some((e) => e.path === path)) return open(path);
+      // A nota mudou de pasta por fora do Ânodo: procura pelo nome.
+      const same = files.filter((e) => basename(e.path) === basename(path) && !e.path.startsWith('.'));
+      if (same.length === 1) open(same[0].path);
+      else notify('A nota deste link não foi encontrada. Ela pode ter sido renomeada ou excluída.', 5000);
+    };
+    return () => {
+      openEventHandler.current = null;
+      openNoteHandler.current = null;
+    };
+  }, [showEvent, open, notify]);
 
   /** Troca o caminho da nota aberta sem mudar de tela (renomear, mover, virada do dia). */
   const follow = useCallback((path: string | null) => {
@@ -297,6 +356,7 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
         }),
       );
       add(await listen<string>('captura-erro', (e) => notify(`A captura falhou: ${e.payload}`, 8000)));
+      add(await listen('abrir-agenda', () => setView('agenda')));
       add(await listen('bandeja-abrir-imagem', () => void openImageFile()));
       add(await listen('janela-escondida', () => window.dispatchEvent(new Event('anodo:guardar'))));
       add(
@@ -383,6 +443,13 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
             onOpenDiary={() => void openDiary()}
             canImport={desktop}
             onCapture={desktop ? doCapture : undefined}
+            agenda={agenda}
+            onOpenEvent={(e) => {
+              const id = eidOf(e.link);
+              if (id) showEvent(id);
+              else setView('agenda');
+            }}
+            onCreateEventNote={(e) => void createNoteFor(e).catch(fail('Não foi possível criar a nota'))}
           />
         )}
         {view === 'modelos' && <TemplatesView vault={vault} onOpenNote={open} notify={notify} />}
@@ -414,7 +481,10 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
           />
         )}
         {view === 'artefatos' && <ArtifactsView vault={vault} desktop={desktop} target={target} onTargetDone={targetDone} onOpenNote={open} notify={notify} />}
-        {(view === 'agenda' || view === 'cofre') && <ComingSoon view={view} />}
+        {view === 'agenda' && (
+          <AgendaView agenda={agenda} vault={vault} notify={notify} target={eventTarget} onTargetDone={eventTargetDone} onOpenNote={open} onCreateNote={createNoteFor} />
+        )}
+        {view === 'cofre' && <ComingSoon view={view} />}
       </main>
       {capture.ui}
       {searching && <SearchPalette search={vault.search} onOpen={(h, q) => (h.kind === 'nota' ? open(h.path) : openArtifact({ path: h.path, page: h.page, query: h.kind === 'arquivo' ? q : '' }))} onClose={() => setSearching(false)} />}
@@ -428,7 +498,6 @@ function Workspace({ root, desktop, onChangeFolder }: { root: string; desktop: b
 }
 
 const SOON: Record<string, { title: string; phase: string; text: string }> = {
-  agenda: { title: 'Agenda', phase: 'Fase 5', text: 'Google Agenda integrado, com eventos ligados às notas e lembretes no Windows.' },
   cofre: { title: 'Cofre', phase: 'Fase 6', text: 'Logins e senhas criptografados, com senha mestra e Windows Hello.' },
 };
 

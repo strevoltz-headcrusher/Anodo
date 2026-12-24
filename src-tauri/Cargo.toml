@@ -1,6 +1,6 @@
 [package]
 name = "anodo"
-version = "0.4.0"
+version = "0.5.0"
 description = "Ânodo: notas, modelos, agenda e artefatos"
 authors = ["AM TECH"]
 edition = "2021"
@@ -23,8 +23,13 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 base64 = "0.22"
 open = { version = "5", features = ["shellexecute-on-windows"] }
+ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
+sha2 = "0.10"
+getrandom = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+tauri-winrt-notification = "0.9.0"
 xcap = "0.7"
 
 [dev-dependencies]

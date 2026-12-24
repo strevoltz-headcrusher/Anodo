@@ -134,6 +134,56 @@ export function moveShape(s: Shape, dx: number, dy: number): Shape {
   }
 }
 
+/** Elemento copiado com Ctrl+C no editor, com a escala da imagem de onde veio. */
+export interface CopiedShape {
+  shape: Shape;
+  unit: number;
+}
+
+export function copyShape(s: Shape, doc: AnnotationDoc): CopiedShape {
+  const u = unit(doc);
+  const shape = structuredClone(s);
+  // A letra padrão depende do tamanho da imagem: fixa o valor para colar igual em outra captura.
+  if (shape.kind === 'texto') shape.font = textFont(shape, u);
+  return { shape, unit: u };
+}
+
+/**
+ * Cópia nova do elemento, `times` passos para o lado do original e sempre dentro da parte
+ * visível da imagem. Um elemento maior que a imagem de destino é reduzido para caber.
+ */
+export function pasteShape(c: CopiedShape, doc: AnnotationDoc, times = 1): Shape {
+  const u = unit(doc);
+  const area = doc.crop ?? { x: 0, y: 0, w: doc.width, h: doc.height };
+  let s = structuredClone(c.shape);
+  s.id = newId();
+  const size = bounds(s, u);
+  const k = Math.min(1, (area.w * 0.95) / Math.max(1, size.w), (area.h * 0.95) / Math.max(1, size.h));
+  if (k < 1) s = scaleShape(s, k);
+  const step = 24 * u * times;
+  s = moveShape(s, step, step);
+  const b = bounds(s, u);
+  const into = (at: number, len: number, start: number, room: number) => Math.min(Math.max(at, start), Math.max(start, start + room - len)) - at;
+  return moveShape(s, into(b.x, b.w, area.x, area.w), into(b.y, b.h, area.y, area.h));
+}
+
+function scaleShape(s: Shape, k: number): Shape {
+  switch (s.kind) {
+    case 'linha':
+    case 'seta':
+      return { ...s, x1: s.x1 * k, y1: s.y1 * k, x2: s.x2 * k, y2: s.y2 * k };
+    case 'caneta':
+    case 'marcatexto':
+      return { ...s, points: s.points.map(([x, y]) => [x * k, y * k] as [number, number]) };
+    case 'passo':
+      return s; // o tamanho já segue a imagem de destino
+    case 'texto':
+      return { ...s, x: s.x * k, y: s.y * k, w: s.w * k, h: s.h * k, font: s.font && Math.max(MIN_FONT, s.font * k) };
+    default:
+      return { ...s, x: s.x * k, y: s.y * k, w: s.w * k, h: s.h * k };
+  }
+}
+
 export type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'p1' | 'p2';
 
 /** Alças de redimensionar de cada desenho. */

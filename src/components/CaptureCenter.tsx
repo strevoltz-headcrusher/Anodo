@@ -361,7 +361,7 @@ export function useCaptureCenter({ vault, notify }: { vault: Vault; notify: (msg
 }
 
 /** Escolher em qual nota salvar a captura. */
-function NotePicker({ vault, onPick }: { vault: Vault; onPick: (path: string | null) => void }) {
+export function NotePicker({ vault, onPick, title = 'Salvar em qual nota?' }: { vault: Vault; title?: string; onPick: (path: string | null) => void }) {
   const [q, setQ] = useState('');
   const notes = useMemo(
     () =>
@@ -372,7 +372,7 @@ function NotePicker({ vault, onPick }: { vault: Vault; onPick: (path: string | n
   );
   const list = notes.filter((e) => fold(e.path).includes(fold(q))).slice(0, 80);
   return (
-    <Modal title="Salvar em qual nota?" onClose={() => onPick(null)}>
+    <Modal title={title} onClose={() => onPick(null)}>
       <input className="modal-search" autoFocus placeholder="Procurar nota" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Procurar nota" />
       <ul className="folder-list">
         {list.map((e) => (

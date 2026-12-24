@@ -3,6 +3,8 @@
 //! versão web reaproveite o mesmo código.
 
 mod capture;
+mod google;
+mod reminders;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -446,8 +448,10 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![START_MINIMIZED])))
         .manage(capture::SharedCapture::default())
+        .manage(reminders::Shared::default())
         .setup(|app| {
             build_tray(app)?;
+            reminders::start(app.handle().clone());
             // Print Screen ligado por padrão; a interface desliga se a pessoa preferir.
             let _ = printscreen_set(app.handle().clone(), true);
             let minimized = std::env::args().any(|a| a == START_MINIMIZED);
@@ -488,6 +492,13 @@ pub fn run() {
             printscreen_set,
             open_windows_printscreen_settings,
             app_quit,
+            google::google_status,
+            google::google_connect,
+            google::google_cancel,
+            google::google_disconnect,
+            google::google_request,
+            google::google_open,
+            reminders::reminders_set,
             capture::capture_start,
             capture::capture_overlay_info,
             capture::capture_overlay_image,

@@ -10,7 +10,7 @@ const ITEMS: { id: View; label: string; icon: ComponentType; soon?: string }[] =
   { id: 'diario', label: 'Diário', icon: Icon.diario },
   { id: 'modelos', label: 'Modelos', icon: Icon.modelos },
   { id: 'assinaturas', label: 'Assinaturas', icon: Icon.assinaturas },
-  { id: 'agenda', label: 'Agenda', icon: Icon.agenda, soon: 'fase 5' },
+  { id: 'agenda', label: 'Agenda', icon: Icon.agenda },
   { id: 'artefatos', label: 'Artefatos', icon: Icon.artefatos },
   { id: 'capturas', label: 'Galeria', icon: Icon.capturas },
   { id: 'cofre', label: 'Cofre', icon: Icon.cofre, soon: 'fase 6' },

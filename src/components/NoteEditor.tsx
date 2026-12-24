@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor, type NodeViewProps } from '@tiptap/react';
 import CodeBlock from '@tiptap/extension-code-block';
 import Placeholder from '@tiptap/extension-placeholder';
 import type { EditorView } from '@tiptap/pm/view';
 import { copyText } from '../lib/clipboard';
-import { makeCardHandler, openArtifactHandler } from '../lib/artifactBus';
+import { makeCardHandler, openArtifactHandler, openEventHandler, openNoteHandler } from '../lib/artifactBus';
+import { addDays, dateKey, eidOf, eidsIn, fromDateKey, startOfDay } from '../lib/calendar';
+import { dueEdit, dueOf } from '../lib/dueTasks';
+import { hrefToNote } from '../lib/eventNotes';
 import { artifactHref, hrefToArtifact } from '../lib/library';
 import { imageUrl, onImageChange, openImageHandler, pasteImageHandler } from '../lib/bus';
 import { NoteImageBase, markdownExtensions } from '../lib/markdownExtensions';
@@ -146,10 +149,15 @@ export function MarkdownEditor({ initial, onChange, onReady, onPickArtifact }: M
       handleDOMEvents: {
         click: (_view, event) => {
           const href = (event.target as HTMLElement).closest?.('a')?.getAttribute('href');
-          const path = href ? hrefToArtifact(href) : null;
-          if (!path) return false;
+          if (!href) return false;
+          const artifact = hrefToArtifact(href);
+          const note = artifact ? null : hrefToNote(href);
+          const eid = eidsIn(href).size ? eidOf(href) : null;
+          if (!artifact && !note && !eid) return false;
           event.preventDefault();
-          openArtifactHandler.current?.(path);
+          if (artifact) openArtifactHandler.current?.(artifact);
+          else if (note) openNoteHandler.current?.(note);
+          else if (eid) openEventHandler.current?.(eid);
           return true;
         },
       },
@@ -219,6 +227,7 @@ export function MarkdownEditor({ initial, onChange, onReady, onPickArtifact }: M
         <button type="button" className={editor.isActive('taskList') ? 'on' : ''} onClick={() => editor.chain().focus().toggleTaskList().run()}>
           Tarefa
         </button>
+        <DueButton editor={editor} />
         <button type="button" className={editor.isActive('codeBlock') ? 'on' : ''} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>
           Bloco de comando
         </button>
@@ -232,6 +241,90 @@ export function MarkdownEditor({ initial, onChange, onReady, onPickArtifact }: M
       </div>
       <EditorContent editor={editor} className="editor-surface" />
     </div>
+  );
+}
+
+/** A tarefa onde está o cursor: o começo do texto dela no documento e o texto. */
+function taskAt(editor: Editor): { pos: number; text: string } | null {
+  const { $from } = editor.state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name !== 'taskItem') continue;
+    const first = $from.node(d).firstChild;
+    if (!first?.isTextblock) return null;
+    // Cada quebra ou imagem conta como um caractere, igual à posição no documento.
+    return { pos: $from.before(d) + 2, text: first.textBetween(0, first.content.size, undefined, '\ufffc') };
+  }
+  return null;
+}
+
+/** Botão Prazo: põe "(até 30/12/2026)" na tarefa do cursor, e ela aparece na Agenda. */
+function DueButton({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const task = taskAt(editor);
+  const due = task ? dueOf(task.text) : null;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as globalThis.Node) && setOpen(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const apply = (d: Date | null) => {
+    setOpen(false);
+    let t = taskAt(editor);
+    if (!t && d) {
+      // Fora de uma tarefa: a linha vira tarefa e já ganha o prazo.
+      editor.chain().focus().toggleTaskList().run();
+      t = taskAt(editor);
+    }
+    const edit = t && dueEdit(t.text, d);
+    if (!t || !edit) return;
+    const { tr } = editor.state;
+    if (edit.insert) tr.insertText(edit.insert, t.pos + edit.from, t.pos + edit.to);
+    else tr.delete(t.pos + edit.from, t.pos + edit.to);
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+  };
+  const inDays = (n: number) => addDays(startOfDay(new Date()), n);
+
+  return (
+    <span ref={ref} className="due-wrap">
+      <button type="button" className={due ? 'on' : ''} aria-expanded={open} aria-haspopup="dialog" title="Dar um prazo a esta tarefa. Ela aparece na Agenda." onClick={() => setOpen((v) => !v)}>
+        Prazo
+      </button>
+      {open && (
+        <span className="due-pop" role="dialog" aria-label="Prazo da tarefa" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+          <button type="button" onClick={() => apply(inDays(0))}>
+            Hoje
+          </button>
+          <button type="button" onClick={() => apply(inDays(1))}>
+            Amanhã
+          </button>
+          <button type="button" onClick={() => apply(inDays(7))}>
+            Em 7 dias
+          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = String(new FormData(e.currentTarget).get('prazo') ?? '');
+              if (/^\d{4}-\d{2}-\d{2}$/.test(v)) apply(fromDateKey(v));
+            }}
+          >
+            <input type="date" name="prazo" aria-label="Data do prazo" defaultValue={dateKey(due ?? new Date())} />
+            <button type="submit" className="primary small">
+              OK
+            </button>
+          </form>
+          {due && (
+            <button type="button" className="danger-text" onClick={() => apply(null)}>
+              Tirar o prazo
+            </button>
+          )}
+        </span>
+      )}
+    </span>
   );
 }
 
