@@ -160,7 +160,7 @@ button.small { height: 28px; padding: 0 8px; font-size: 12px; }
 .color-field input:not([type='color']) { flex: 1; min-width: 0; }
 .segmented { display: flex; gap: 4px; background: var(--bg); border-radius: 8px; padding: 3px; }
 .segmented button { flex: 1; border: 0; background: transparent; height: 32px; justify-content: center; }
-.segmented button.on { background: var(--surface); color: var(--brand); font-weight: 600; }
+.segmented button.on { background: var(--surface); color: var(--text); font-weight: 600; }
 .path { word-break: break-all; }
 
 /* Busca, aviso, boas-vindas */
